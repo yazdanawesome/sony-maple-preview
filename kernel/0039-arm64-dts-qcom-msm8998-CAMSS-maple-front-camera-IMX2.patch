@@ -1,0 +1,250 @@
+From 7ca781e517b8b79a2c130990c314aa77a5f66c5d Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Wed, 18 Nov 2026 19:27:03 +0500
+Subject: [PATCH 39/73] arm64: dts: qcom: msm8998: CAMSS; maple: front camera
+ (IMX258)
+
+Add the CAMSS node to msm8998.dtsi, wire the IMX258 front camera of the Xperia XZ Premium
+on CSIPHY2, and enable CAMSS and IMX258 in maple.config.
+---
+ .../dts/qcom/msm8998-sony-xperia-yoshino.dtsi |  38 ++++-
+ arch/arm64/boot/dts/qcom/msm8998.dtsi         | 145 ++++++++++++++++++
+ arch/arm64/configs/maple.config               |   9 ++
+ 3 files changed, 188 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
+index a5a8346e9..acccf4b06 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
+@@ -1056,17 +1056,29 @@ camera@10 {
+ 
+ &cci_i2c1 {
+ 	/* Front camera, module SOI13BS1/SEM13BS1 */
+-	camera@1a {
+-		compatible = "sony,maple-camprobe";
++	/* Front camera, IMX258 (module SOI13BS1/SEM13BS1), 4 lanes on CSIPHY2 */
++	front_cam: camera@1a {
++		compatible = "sony,imx258";
+ 		reg = <0x1a>;
+-		vdig-supply = <&cam1_vdig_vreg>;
+-		vio-supply = <&cam_vio_vreg>;
+ 		clocks = <&mmcc CAMSS_MCLK1_CLK>;
+ 		assigned-clocks = <&mmcc MCLK1_CLK_SRC>;
+ 		assigned-clock-rates = <24000000>;
++		vana-supply = <&vreg_l22a_2p85>;
++		vdig-supply = <&cam1_vdig_vreg>;
++		vif-supply = <&cam_vio_vreg>;
+ 		reset-gpios = <&tlmm 28 GPIO_ACTIVE_LOW>;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&cam_mclk1_default>;
++		rotation = <270>;
++		orientation = <0>;
++
++		port {
++			front_cam_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <636000000 321000000>;
++				remote-endpoint = <&camss_csiphy2_ep>;
++			};
++		};
+ 	};
+ };
+ 
+@@ -1085,3 +1097,21 @@ cam_mclk1_default: cam-mclk1-default-state {
+ 		bias-disable;
+ 	};
+ };
++
++&camss {
++	vdda-supply = <&vreg_l2a_1p2>;
++	vdd_sec-supply = <&vreg_l1a_0p875>;
++	status = "okay";
++
++	ports {
++		port@2 {
++			reg = <2>;
++
++			camss_csiphy2_ep: endpoint {
++				data-lanes = <0 1 2 3>;
++				clock-lanes = <7>;
++				remote-endpoint = <&front_cam_ep>;
++			};
++		};
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/msm8998.dtsi b/arch/arm64/boot/dts/qcom/msm8998.dtsi
+index ed254ebc4..f7e473e52 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8998.dtsi
+@@ -3189,6 +3189,151 @@ mdss_hdmi_phy: hdmi-phy@c9a0600 {
+ 			};
+ 		};
+ 
++		camss: camss@ca00020 {
++			compatible = "qcom,msm8998-camss";
++			reg = <0x0ca00020 0x10>,
++			      <0x0ca30000 0x100>,
++			      <0x0ca30400 0x100>,
++			      <0x0ca30800 0x100>,
++			      <0x0ca30c00 0x100>,
++			      <0x0ca34000 0x1000>,
++			      <0x0ca35000 0x1000>,
++			      <0x0ca36000 0x1000>,
++			      <0x0ca31000 0x500>,
++			      <0x0ca10000 0x1000>,
++			      <0x0ca14000 0x1000>;
++			reg-names = "csi_clk_mux",
++				    "csid0",
++				    "csid1",
++				    "csid2",
++				    "csid3",
++				    "csiphy0",
++				    "csiphy1",
++				    "csiphy2",
++				    "ispif",
++				    "vfe0",
++				    "vfe1";
++			interrupts = <GIC_SPI 296 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 297 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 298 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 299 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 78 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 79 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 80 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 309 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 314 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 315 IRQ_TYPE_EDGE_RISING>;
++			interrupt-names = "csid0",
++					  "csid1",
++					  "csid2",
++					  "csid3",
++					  "csiphy0",
++					  "csiphy1",
++					  "csiphy2",
++					  "ispif",
++					  "vfe0",
++					  "vfe1";
++			clocks = <&mmcc CAMSS_AHB_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID0_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID1_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID2_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID3_CLK>,
++				 <&mmcc CAMSS_CSI0_AHB_CLK>,
++				 <&mmcc CAMSS_CSI0_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID0_CLK>,
++				 <&mmcc CAMSS_CSI0PIX_CLK>,
++				 <&mmcc CAMSS_CSI0RDI_CLK>,
++				 <&mmcc CAMSS_CSI1_AHB_CLK>,
++				 <&mmcc CAMSS_CSI1_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID1_CLK>,
++				 <&mmcc CAMSS_CSI1PIX_CLK>,
++				 <&mmcc CAMSS_CSI1RDI_CLK>,
++				 <&mmcc CAMSS_CSI2_AHB_CLK>,
++				 <&mmcc CAMSS_CSI2_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID2_CLK>,
++				 <&mmcc CAMSS_CSI2PIX_CLK>,
++				 <&mmcc CAMSS_CSI2RDI_CLK>,
++				 <&mmcc CAMSS_CSI3_AHB_CLK>,
++				 <&mmcc CAMSS_CSI3_CLK>,
++				 <&mmcc CAMSS_CPHY_CSID3_CLK>,
++				 <&mmcc CAMSS_CSI3PIX_CLK>,
++				 <&mmcc CAMSS_CSI3RDI_CLK>,
++				 <&mmcc CAMSS_CSI0PHYTIMER_CLK>,
++				 <&mmcc CAMSS_CSI1PHYTIMER_CLK>,
++				 <&mmcc CAMSS_CSI2PHYTIMER_CLK>,
++				 <&mmcc CAMSS_CSIPHY0_CLK>,
++				 <&mmcc CAMSS_CSIPHY1_CLK>,
++				 <&mmcc CAMSS_CSIPHY2_CLK>,
++				 <&mmcc CAMSS_CSI_VFE0_CLK>,
++				 <&mmcc CAMSS_CSI_VFE1_CLK>,
++				 <&mmcc CAMSS_ISPIF_AHB_CLK>,
++				 <&mmcc CAMSS_TOP_AHB_CLK>,
++				 <&mmcc CAMSS_VFE0_AHB_CLK>,
++				 <&mmcc CAMSS_VFE0_CLK>,
++				 <&mmcc CAMSS_VFE0_STREAM_CLK>,
++				 <&mmcc CAMSS_VFE1_AHB_CLK>,
++				 <&mmcc CAMSS_VFE1_CLK>,
++				 <&mmcc CAMSS_VFE1_STREAM_CLK>,
++				 <&mmcc CAMSS_VFE_VBIF_AHB_CLK>,
++				 <&mmcc CAMSS_VFE_VBIF_AXI_CLK>;
++			clock-names = "ahb",
++				      "cphy_csid0",
++				      "cphy_csid1",
++				      "cphy_csid2",
++				      "cphy_csid3",
++				      "csi0_ahb",
++				      "csi0",
++				      "csi0_phy",
++				      "csi0_pix",
++				      "csi0_rdi",
++				      "csi1_ahb",
++				      "csi1",
++				      "csi1_phy",
++				      "csi1_pix",
++				      "csi1_rdi",
++				      "csi2_ahb",
++				      "csi2",
++				      "csi2_phy",
++				      "csi2_pix",
++				      "csi2_rdi",
++				      "csi3_ahb",
++				      "csi3",
++				      "csi3_phy",
++				      "csi3_pix",
++				      "csi3_rdi",
++				      "csiphy0_timer",
++				      "csiphy1_timer",
++				      "csiphy2_timer",
++				      "csiphy0",
++				      "csiphy1",
++				      "csiphy2",
++				      "csi_vfe0",
++				      "csi_vfe1",
++				      "ispif_ahb",
++				      "top_ahb",
++				      "vfe0_ahb",
++				      "vfe0",
++				      "vfe0_stream",
++				      "vfe1_ahb",
++				      "vfe1",
++				      "vfe1_stream",
++				      "vfe_ahb",
++				      "vfe_axi";
++			iommus = <&mmss_smmu 0xc00>,
++				 <&mmss_smmu 0xc01>,
++				 <&mmss_smmu 0xc02>,
++				 <&mmss_smmu 0xc03>;
++			power-domains = <&mmcc CAMSS_VFE0_GDSC>,
++					<&mmcc CAMSS_VFE1_GDSC>,
++					<&mmcc CAMSS_TOP_GDSC>;
++			status = "disabled";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++		};
++
+ 		cci: cci@ca0c000 {
+ 			compatible = "qcom,msm8998-cci", "qcom,msm8996-cci";
+ 			#address-cells = <1>;
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index 42bde6801..bbaf173bc 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -52,3 +52,12 @@ CONFIG_IIO_BUFFER=y
+ CONFIG_IIO_KFIFO_BUF=y
+ CONFIG_I2C_QCOM_CCI=y
+ CONFIG_SONY_MAPLE_CAMPROBE=y
++CONFIG_MEDIA_SUPPORT=y
++CONFIG_MEDIA_CONTROLLER=y
++CONFIG_VIDEO_V4L2_SUBDEV_API=y
++CONFIG_MEDIA_PLATFORM_SUPPORT=y
++CONFIG_MEDIA_CAMERA_SUPPORT=y
++CONFIG_V4L_PLATFORM_DRIVERS=y
++CONFIG_VIDEO_QCOM_CAMSS=y
++CONFIG_VIDEO_CAMERA_SENSOR=y
++CONFIG_VIDEO_IMX258=y
+-- 
+2.47.3
+

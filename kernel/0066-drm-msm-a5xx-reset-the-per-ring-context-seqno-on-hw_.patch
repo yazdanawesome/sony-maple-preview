@@ -1,0 +1,40 @@
+From 6b42d735574771f7816a3f5b68cb5eebc50194b2 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Wed, 18 Nov 2026 13:07:06 +0500
+Subject: [PATCH 66/73] drm/msm/a5xx: reset the per-ring context seqno on
+ hw_init
+
+After a GPU power cycle the SMMU is reset with it, so TTBR0 no longer
+holds the last context pagetable. a5xx_set_pagetable() skipped the
+switch when the first submit came from the same context, running the
+IBs under a stale pagetable: storms of CP opcode errors and TRANSLATION
+faults at the IB base (seen on a540 after the screen locked). a6xx
+already clears cur_ctx_seqno in hw_init; do the same here.
+---
+ drivers/gpu/drm/msm/adreno/a5xx_gpu.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+index 04425318a..ba41dbee6 100644
+--- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+@@ -997,6 +997,16 @@ static int a5xx_hw_init(struct msm_gpu *gpu)
+ 			    shadowptr(a5xx_gpu, gpu->rb[0]));
+ 	}
+ 
++	/*
++	 * The SMMU was reset with the GPU (it shares the power domain), so TTBR0
++	 * no longer holds the last context's pagetable: force the next submit to
++	 * emit CP_SMMU_TABLE_UPDATE, as a6xx does.  Without this, the first submit
++	 * after a GPU power cycle from the same context runs its IBs under a stale
++	 * pagetable (TRANSLATION faults at the IB base + CP opcode errors).
++	 */
++	for (unsigned int i = 0; i < gpu->nr_rings; i++)
++		gpu->rb[i]->cur_ctx_seqno = 0;
++
+ 	a5xx_preempt_hw_init(gpu);
+ 
+ 	/* Disable the interrupts through the initial bringup stage */
+-- 
+2.47.3
+

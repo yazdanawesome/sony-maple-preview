@@ -1,0 +1,129 @@
+From 231024ed3dca8eeb6277884fb08dd1402244e772 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:02:56 +0500
+Subject: [PATCH 02/73] ath10k: workarounds for WLAN.HL.1.0.c4 firmware (Sony
+ yoshino)
+
+- do not request per-channel scan statistics (firmware dereferences a NULL
+  current channel in wlan_scan.c on the first foreign channel event),
+- do not advertise VHT beamforming (crash in wlan_txbf.c on disconnect/rekey),
+- accept in-order RX indications whose last MSDU lacks the LAST_MSDU flag,
+- keep IOVAs below the downstream window end on msm8998.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ drivers/net/wireless/ath/ath10k/htt_rx.c | 19 +++++++++++++++++++
+ drivers/net/wireless/ath/ath10k/snoc.c   |  8 ++++++++
+ drivers/net/wireless/ath/ath10k/wmi.c    | 18 +++++++++++++++++-
+ 3 files changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/ath/ath10k/htt_rx.c b/drivers/net/wireless/ath/ath10k/htt_rx.c
+index d7e429041..0a584c270 100644
+--- a/drivers/net/wireless/ath/ath10k/htt_rx.c
++++ b/drivers/net/wireless/ath/ath10k/htt_rx.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/export.h>
+ 
++#include <linux/of.h>
+ #include "core.h"
+ #include "htc.h"
+ #include "htt.h"
+@@ -3149,6 +3150,16 @@ static void ath10k_htt_rx_delba(struct ath10k *ar, struct htt_resp *resp)
+ 	spin_unlock_bh(&ar->data_lock);
+ }
+ 
++static bool ath10k_htt_rx_lenient_amsdu(void)
++{
++	static int lenient = -1;
++
++	if (lenient < 0)
++		lenient = of_machine_is_compatible("sony,xperia-maple");
++
++	return lenient;
++}
++
+ static int ath10k_htt_rx_extract_amsdu(struct ath10k_hw_params *hw,
+ 				       struct sk_buff_head *list,
+ 				       struct sk_buff_head *amsdu)
+@@ -3183,6 +3194,14 @@ static int ath10k_htt_rx_extract_amsdu(struct ath10k_hw_params *hw,
+ 	rxd_msdu_end_common = ath10k_htt_rx_desc_get_msdu_end(hw, rxd);
+ 	if (!(rxd_msdu_end_common->info0 &
+ 	      __cpu_to_le32(RX_MSDU_END_INFO0_LAST_MSDU))) {
++		/*
++		 * WLAN.HL.1.0.c4 (Sony yoshino) sometimes ends an in-order
++		 * indication without the last-MSDU flag. Deliver what was
++		 * received instead of declaring the whole RX path confused.
++		 */
++		if (ath10k_htt_rx_lenient_amsdu())
++			return 0;
++
+ 		skb_queue_splice_init(amsdu, list);
+ 		return -EAGAIN;
+ 	}
+diff --git a/drivers/net/wireless/ath/ath10k/snoc.c b/drivers/net/wireless/ath/ath10k/snoc.c
+index b3f6424c1..00fee9c75 100644
+--- a/drivers/net/wireless/ath/ath10k/snoc.c
++++ b/drivers/net/wireless/ath/ath10k/snoc.c
+@@ -1728,6 +1728,14 @@ static int ath10k_snoc_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
++	/*
++	 * msm8998: the WLAN hardware only handles IOVAs inside the window the
++	 * downstream driver used (smmu_iova_base 0xa0000000, 256 MiB). Keep
++	 * IOMMU allocations below its end.
++	 */
++	if (of_machine_is_compatible("qcom,msm8998"))
++		dev->bus_dma_limit = 0xafffffffULL;
++
+ 	ar = ath10k_core_create(sizeof(*ar_snoc), dev, ATH10K_BUS_SNOC,
+ 				drv_data->hw_rev, &ath10k_snoc_hif_ops);
+ 	if (!ar) {
+diff --git a/drivers/net/wireless/ath/ath10k/wmi.c b/drivers/net/wireless/ath/ath10k/wmi.c
+index b4aad6604..1605ac95e 100644
+--- a/drivers/net/wireless/ath/ath10k/wmi.c
++++ b/drivers/net/wireless/ath/ath10k/wmi.c
+@@ -7,6 +7,7 @@
+  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+  */
+ 
++#include <linux/of.h>
+ #include <linux/skbuff.h>
+ #include <linux/ctype.h>
+ 
+@@ -5559,6 +5560,15 @@ static void ath10k_wmi_event_service_ready_work(struct work_struct *work)
+ 	ar->hw_max_tx_power = __le32_to_cpu(arg.max_tx_power);
+ 	ar->ht_cap_info = __le32_to_cpu(arg.ht_cap);
+ 	ar->vht_cap_info = __le32_to_cpu(arg.vht_cap);
++	/*
++	 * WLAN.HL.1.0.c4 (Sony yoshino) crashes in wlan_txbf.c when TX
++	 * beamforming is configured for a peer; do not advertise it.
++	 */
++	if (of_machine_is_compatible("sony,xperia-maple"))
++		ar->vht_cap_info &= ~(IEEE80211_VHT_CAP_SU_BEAMFORMER_CAPABLE |
++				      IEEE80211_VHT_CAP_SU_BEAMFORMEE_CAPABLE |
++				      IEEE80211_VHT_CAP_MU_BEAMFORMER_CAPABLE |
++				      IEEE80211_VHT_CAP_MU_BEAMFORMEE_CAPABLE);
+ 	ar->vht_supp_mcs = __le32_to_cpu(arg.vht_supp_mcs);
+ 	ar->fw_version_major =
+ 		(__le32_to_cpu(arg.sw_ver0) & 0xff000000) >> 24;
+@@ -7096,7 +7106,13 @@ void ath10k_wmi_start_scan_init(struct ath10k *ar,
+ 		| WMI_SCAN_EVENT_FOREIGN_CHANNEL
+ 		| WMI_SCAN_EVENT_FOREIGN_CHANNEL_EXIT
+ 		| WMI_SCAN_EVENT_DEQUEUED;
+-	arg->scan_ctrl_flags |= WMI_SCAN_CHAN_STAT_EVENT;
++	/*
++	 * WLAN.HL.1.0.c4 (Sony yoshino) crashes in its channel statistics
++	 * path on the first foreign channel event (NULL current channel), so
++	 * do not ask for per-channel statistics there.
++	 */
++	if (!of_machine_is_compatible("sony,xperia-maple"))
++		arg->scan_ctrl_flags |= WMI_SCAN_CHAN_STAT_EVENT;
+ 	arg->n_bssids = 1;
+ 	arg->bssids[0].bssid = "\xFF\xFF\xFF\xFF\xFF\xFF";
+ }
+-- 
+2.47.3
+

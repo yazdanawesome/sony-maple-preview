@@ -1,0 +1,2108 @@
+From 5a91dde5b35c314c3089cb7d6bcddb27d42c9e9c Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 22:18:49 +0500
+Subject: [PATCH] sony-maple: new device (Sony Xperia XZ Premium, mainline
+ kernel)
+
+device-sony-maple, linux-sony-maple, ta-service-yoshino and the
+firmware-sony-maple recipe (firmware files are not part of this commit).
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ .../device-sony-maple/00-maple-init.files     |   1 +
+ .../10-wifi-powersave-off.conf                |   2 +
+ .../device-sony-maple/50-maple-sdlog.sh       |  19 +
+ device/testing/device-sony-maple/APKBUILD     |  65 ++
+ .../device-sony-maple.post-install            |  15 +
+ device/testing/device-sony-maple/deviceinfo   |  31 +
+ .../testing/device-sony-maple/maple-HiFi.conf | 157 +++++
+ .../testing/device-sony-maple/maple-bt.start  |  10 +
+ .../testing/device-sony-maple/maple-dsp.start |  20 +
+ .../device-sony-maple/maple-gtk4-renderer.sh  |   2 +
+ device/testing/device-sony-maple/maple-init   |  22 +
+ .../testing/device-sony-maple/maple-ucm.conf  |   6 +
+ .../device-sony-maple/maple-watchdog.start    |  13 +
+ .../device-sony-maple/unudhcpd.usb0.confd     |   2 +
+ device/testing/firmware-sony-maple/APKBUILD   |  15 +
+ device/testing/linux-sony-maple/APKBUILD      |  38 ++
+ device/testing/ta-service-yoshino/APKBUILD    |  36 ++
+ device/testing/ta-service-yoshino/Makefile    |  19 +
+ device/testing/ta-service-yoshino/main.c      | 589 ++++++++++++++++++
+ .../testing/ta-service-yoshino/qmi_svc229.c   |  71 +++
+ .../testing/ta-service-yoshino/qmi_svc229.h   |  54 ++
+ device/testing/ta-service-yoshino/qmi_ta227.c | 165 +++++
+ device/testing/ta-service-yoshino/qmi_ta227.h |  91 +++
+ device/testing/ta-service-yoshino/qmi_ta228.c | 107 ++++
+ device/testing/ta-service-yoshino/qmi_ta228.h |  67 ++
+ .../ta-service-yoshino.initd                  |  23 +
+ device/testing/ta-service-yoshino/ta.c        | 190 ++++++
+ device/testing/ta-service-yoshino/ta.h        |  38 ++
+ 28 files changed, 1868 insertions(+)
+ create mode 100644 device/testing/device-sony-maple/00-maple-init.files
+ create mode 100644 device/testing/device-sony-maple/10-wifi-powersave-off.conf
+ create mode 100644 device/testing/device-sony-maple/50-maple-sdlog.sh
+ create mode 100644 device/testing/device-sony-maple/APKBUILD
+ create mode 100644 device/testing/device-sony-maple/device-sony-maple.post-install
+ create mode 100644 device/testing/device-sony-maple/deviceinfo
+ create mode 100644 device/testing/device-sony-maple/maple-HiFi.conf
+ create mode 100644 device/testing/device-sony-maple/maple-bt.start
+ create mode 100644 device/testing/device-sony-maple/maple-dsp.start
+ create mode 100644 device/testing/device-sony-maple/maple-gtk4-renderer.sh
+ create mode 100644 device/testing/device-sony-maple/maple-init
+ create mode 100644 device/testing/device-sony-maple/maple-ucm.conf
+ create mode 100644 device/testing/device-sony-maple/maple-watchdog.start
+ create mode 100644 device/testing/device-sony-maple/unudhcpd.usb0.confd
+ create mode 100644 device/testing/firmware-sony-maple/APKBUILD
+ create mode 100644 device/testing/linux-sony-maple/APKBUILD
+ create mode 100644 device/testing/ta-service-yoshino/APKBUILD
+ create mode 100644 device/testing/ta-service-yoshino/Makefile
+ create mode 100644 device/testing/ta-service-yoshino/main.c
+ create mode 100644 device/testing/ta-service-yoshino/qmi_svc229.c
+ create mode 100644 device/testing/ta-service-yoshino/qmi_svc229.h
+ create mode 100644 device/testing/ta-service-yoshino/qmi_ta227.c
+ create mode 100644 device/testing/ta-service-yoshino/qmi_ta227.h
+ create mode 100644 device/testing/ta-service-yoshino/qmi_ta228.c
+ create mode 100644 device/testing/ta-service-yoshino/qmi_ta228.h
+ create mode 100644 device/testing/ta-service-yoshino/ta-service-yoshino.initd
+ create mode 100644 device/testing/ta-service-yoshino/ta.c
+ create mode 100644 device/testing/ta-service-yoshino/ta.h
+
+diff --git a/device/testing/device-sony-maple/00-maple-init.files b/device/testing/device-sony-maple/00-maple-init.files
+new file mode 100644
+index 000000000..6bd65cb35
+--- /dev/null
++++ b/device/testing/device-sony-maple/00-maple-init.files
+@@ -0,0 +1 @@
++/usr/share/maple/maple-init
+diff --git a/device/testing/device-sony-maple/10-wifi-powersave-off.conf b/device/testing/device-sony-maple/10-wifi-powersave-off.conf
+new file mode 100644
+index 000000000..111af0beb
+--- /dev/null
++++ b/device/testing/device-sony-maple/10-wifi-powersave-off.conf
+@@ -0,0 +1,2 @@
++[connection]
++wifi.powersave = 2
+diff --git a/device/testing/device-sony-maple/50-maple-sdlog.sh b/device/testing/device-sony-maple/50-maple-sdlog.sh
+new file mode 100644
+index 000000000..102f1a0ca
+--- /dev/null
++++ b/device/testing/device-sony-maple/50-maple-sdlog.sh
+@@ -0,0 +1,19 @@
++#!/bin/sh
++# Bring-up aid: periodically save kernel + initramfs logs to the pmOS_boot partition on the SD card.
++(
++	mkdir -p /sdlog
++	for i in $(seq 1 30); do
++		dev=$(blkid -L pmOS_boot 2>/dev/null)
++		[ -n "$dev" ] && mount "$dev" /sdlog 2>/dev/null && break
++		sleep 1
++	done
++	mountpoint -q /sdlog || exit 0
++	for i in $(seq 1 60); do
++		dmesg > /sdlog/maple-dmesg.txt
++		cp /pmOS_init.log /sdlog/maple-init.log 2>/dev/null
++		{ ls /sys/class/udc; cat /sys/kernel/config/usb_gadget/g1/UDC; ip addr; } > /sdlog/maple-usb.txt 2>&1
++		sync
++		sleep 3
++	done
++	umount /sdlog
++) &
+diff --git a/device/testing/device-sony-maple/APKBUILD b/device/testing/device-sony-maple/APKBUILD
+new file mode 100644
+index 000000000..0f74dd654
+--- /dev/null
++++ b/device/testing/device-sony-maple/APKBUILD
+@@ -0,0 +1,65 @@
++# Reference: <https://postmarketos.org/devicepkg>
++pkgname=device-sony-maple
++pkgdesc="Sony Xperia XZ Premium"
++pkgver=1
++pkgrel=17
++url="https://postmarketos.org"
++license="MIT"
++arch="aarch64"
++options="!check !archcheck"
++depends="
++	firmware-sony-maple
++	linux-firmware-ath10k
++	linux-sony-maple
++	mkbootimg
++	postmarketos-base
++	qcom-diag
++	rmtfs
++	ta-service-yoshino
++	swclock-offset
++	tqftpserv
++"
++install="$pkgname.post-install"
++subpackages="$pkgname-openrc:openrc"
++
++openrc() {
++	install_if="$pkgname=$pkgver-r$pkgrel openrc"
++	depends="rmtfs-openrc tqftpserv-openrc ta-service-yoshino-openrc qcom-diag-openrc"
++	mkdir -p "$subpkgdir"
++}
++makedepends="devicepkg-dev"
++source="deviceinfo 50-maple-sdlog.sh maple-init 00-maple-init.files maple-watchdog.start maple-bt.start unudhcpd.usb0.confd 10-wifi-powersave-off.conf maple-dsp.start maple-HiFi.conf maple-ucm.conf maple-gtk4-renderer.sh"
++
++build() {
++	devicepkg_build $startdir $pkgname
++}
++
++package() {
++	devicepkg_package $startdir $pkgname
++	install -Dm755 "$srcdir"/50-maple-sdlog.sh "$pkgdir"/usr/share/mkinitfs/hooks/50-maple-sdlog.sh
++	install -Dm755 "$srcdir"/maple-init "$pkgdir"/usr/share/maple/maple-init
++	install -Dm644 "$srcdir"/00-maple-init.files "$pkgdir"/usr/share/mkinitfs/files/00-maple-init.files
++	install -Dm755 "$srcdir"/maple-watchdog.start "$pkgdir"/etc/local.d/maple-watchdog.start
++	install -Dm755 "$srcdir"/maple-bt.start "$pkgdir"/etc/local.d/maple-bt.start
++	install -Dm755 "$srcdir"/maple-dsp.start "$pkgdir"/etc/local.d/maple-dsp.start
++	install -Dm644 "$srcdir"/maple-HiFi.conf "$pkgdir"/usr/share/alsa/ucm2/Sony/maple/HiFi.conf
++	install -Dm644 "$srcdir"/maple-gtk4-renderer.sh "$pkgdir"/etc/profile.d/maple-gtk4-renderer.sh
++	install -Dm644 "$srcdir"/maple-ucm.conf "$pkgdir"/usr/share/alsa/ucm2/conf.d/apq8096/Xperia-XZ-Premium.conf
++	install -Dm644 "$srcdir"/unudhcpd.usb0.confd "$pkgdir"/etc/conf.d/unudhcpd.usb0
++	install -Dm644 "$srcdir"/10-wifi-powersave-off.conf "$pkgdir"/etc/NetworkManager/conf.d/10-wifi-powersave-off.conf
++}
++
++sha512sums="
++e74dc0209fb67e4554e2ebd5f5a2bb5891ce009829533effba4a15196d5867181dd07f7e5598c6e98e97bb159674b3ad2f6139d86133f3bf9c36d6d5282783e1  deviceinfo
++17f04283e5b4d9cbd9f8844240c025440866613152ba33ea088a6bf51af1d66a3a905b12395655a07a548214530c89e15feee873d00280896a4c9eb9ac29e769  50-maple-sdlog.sh
++1b6c36fd3804c7916839b34e39b336902580e1afdbe80feb1fe98a21609e3eecc0205e082caddb1bea4884f38b8eaf550873f4f1bcbd810b5e203a180e30ece3  maple-init
++153c28dbf3b823e31faf06be18aad16af98bde361419be45d7622e09edf51949307163debccdc18a454a84330695249a9f30e8457d1b3644456218cb3c0f95bc  00-maple-init.files
++288e1bd9dbca1b3279681ef8e4aac7d30458f960213c7e0bd447bffeaaedcf9bf86aa994dbca5bd7dc8a3326a6ddbb937b1c668ba731e208b45f23e29f7786e8  maple-watchdog.start
++b100f9e09803a2d6bf0ca76b0fe73f541c4771dceb0771c48968439282df6e04c3d5d91c7da74a989e725451c57f9a0e0edb87aa7e6c33859e3e8df90fe0055d  maple-bt.start
++66b8d3e029b6ce8e0503241a80cf5d641830143cb7e81768bfd3bbe793003b661c73ac76a5a3fb622862381317624ac9ca979f0d828c2a4861a0fe21e5b8b475  unudhcpd.usb0.confd
++8692b03ef5951179e8e2d622285925d8db9ec1999fe71c5611a37ba67f7c44b209c44ae4f467dfb3bb96f4b3257a243dc3060bf73e218d372fd06ca31e9e8de0  10-wifi-powersave-off.conf
++3467f6bc963fde2987e2f27abd0e6f298d619c9720c506f6d5bfc40b70fb773bc36272d34034da097b0faea039a9a8694e9d6724f7463718d871887eeccc70ef  maple-dsp.start
++f7b9001c1f5ced849481f5b5b5b0d54e16217e69b9a7e6716eee7d2c20d8993244f0481b37c2d03c8c1db2f0ab07336138b72be8a3c630eb625513d22f780eae  maple-HiFi.conf
++cfcd1f5a04feaaee8ea32c473046bc4bae5cd70961ced7b2729fb3456e86caf13ad1d6cef36d96e08ed197bfb3b069d5a40afc4c9557477b3703797d68839883  maple-ucm.conf
++32af76c7b1a865ef2ee750e5003ca9f800f5ec1fca73c6b5b691fbe1e1f13a53844338db3abf05d1d68a6e68690067a919c53bd3bef8d6e5f96682ee922efa31  maple-gtk4-renderer.sh
++"
+diff --git a/device/testing/device-sony-maple/device-sony-maple.post-install b/device/testing/device-sony-maple/device-sony-maple.post-install
+new file mode 100644
+index 000000000..2a749d41e
+--- /dev/null
++++ b/device/testing/device-sony-maple/device-sony-maple.post-install
+@@ -0,0 +1,15 @@
++#!/bin/sh
++# Enable the services the modem (and with it Wi-Fi) needs. Link them directly:
++# on a fresh install this script can run before the packages that ship the
++# init scripts are unpacked, and rc-update refuses unknown services.
++mkdir -p /etc/runlevels/boot /etc/runlevels/default
++for svc in ta-service diag-router rmtfs tqftpserv; do
++	ln -sf /etc/init.d/$svc /etc/runlevels/boot/$svc
++done
++ln -sf /etc/init.d/local /etc/runlevels/default/local
++# rmtfs: use file copies of the modem NV partitions (UFS stays disabled in the kernel)
++if [ -e /etc/conf.d/rmtfs ]; then
++	sed -i "s|^#rmtfs_files_path=.*|rmtfs_files_path=\"/var/lib/rmtfs\"|" /etc/conf.d/rmtfs
++fi
++mkdir -p /var/lib/rmtfs /var/lib/ta
++exit 0
+diff --git a/device/testing/device-sony-maple/deviceinfo b/device/testing/device-sony-maple/deviceinfo
+new file mode 100644
+index 000000000..ad8317b4a
+--- /dev/null
++++ b/device/testing/device-sony-maple/deviceinfo
+@@ -0,0 +1,31 @@
++# Reference: <https://postmarketos.org/deviceinfo>
++# Please use double quotes only. You can source this file in shell scripts.
++
++deviceinfo_format_version="0"
++deviceinfo_name="Sony Xperia XZ Premium"
++deviceinfo_manufacturer="Sony"
++deviceinfo_codename="sony-maple"
++deviceinfo_year="2017"
++deviceinfo_dtb="qcom/msm8998-sony-xperia-yoshino-maple"
++deviceinfo_append_dtb="true"
++deviceinfo_arch="aarch64"
++
++# Device related
++deviceinfo_chassis="handset"
++deviceinfo_external_storage="true"
++deviceinfo_drm="true"
++deviceinfo_screen_width="1080"
++deviceinfo_screen_height="1920"
++deviceinfo_usb_network_function="ecm.usb0"
++deviceinfo_kernel_cmdline="clk_ignore_unused console=tty0 loglevel=7 panic=10 rdinit=/usr/share/maple/maple-init"
++
++# Bootloader related (values taken from the LineageOS boot.img header)
++deviceinfo_flash_method="fastboot"
++deviceinfo_generate_bootimg="true"
++deviceinfo_flash_offset_base="0x00000000"
++deviceinfo_flash_offset_kernel="0x00008000"
++deviceinfo_flash_offset_ramdisk="0x01000000"
++deviceinfo_flash_offset_second="0x00f00000"
++deviceinfo_flash_offset_tags="0x00000100"
++deviceinfo_flash_pagesize="4096"
++deviceinfo_flash_sparse="true"
+diff --git a/device/testing/device-sony-maple/maple-HiFi.conf b/device/testing/device-sony-maple/maple-HiFi.conf
+new file mode 100644
+index 000000000..e2aa703df
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-HiFi.conf
+@@ -0,0 +1,157 @@
++# Use case configuration for Sony Xperia XZ Premium (maple), WCD9335 over SLIMbus.
++
++SectionVerb {
++	EnableSequence [
++		cset "name='SLIM RX0 MUX' ZERO"
++		cset "name='SLIM RX1 MUX' ZERO"
++		cset "name='SLIM RX2 MUX' ZERO"
++		cset "name='SLIM RX3 MUX' ZERO"
++		cset "name='SLIM RX4 MUX' ZERO"
++		cset "name='SLIM RX7 MUX' ZERO"
++		cset "name='SLIM RX5 MUX' AIF4_PB"
++		cset "name='SLIM RX6 MUX' AIF4_PB"
++		cset "name='RX5 Digital Volume' 68"
++		cset "name='RX6 Digital Volume' 68"
++		cset "name='SLIMBUS_6_RX Audio Mixer MultiMedia2' 1"
++		cset "name='AIF1_CAP Mixer SLIM TX0' 1"
++		cset "name='SLIM TX0 MUX' DEC0"
++		cset "name='ADC MUX0' DMIC"
++		cset "name='DMIC MUX0' DMIC0"
++		cset "name='DEC0 Volume' 104"
++		cset "name='MultiMedia1 Mixer SLIMBUS_0_TX' 1"
++	]
++
++	DisableSequence [
++		cset "name='SLIMBUS_6_RX Audio Mixer MultiMedia2' 0"
++	]
++
++	Value {
++		TQ "HiFi"
++	}
++}
++
++SectionDevice."Earpiece" {
++	Comment "Earpiece"
++
++	ConflictingDevice [
++		"Speaker"
++		"Headphones"
++	]
++
++	EnableSequence [
++		# Both SLIM ports of the stereo stream must be consumed, or RX6
++		# overflows and the earpiece only clicks and rasps.
++		cset "name='RX INT0_1 MIX1 INP0' RX5"
++		cset "name='RX INT0_1 MIX1 INP1' RX6"
++		cset "name='RX INT0 DEM MUX' CLSH_DSM_OUT"
++		cset "name='RX0 Digital Volume' 80"
++		cset "name='EAR PA Volume' 4"
++	]
++
++	DisableSequence [
++		cset "name='RX INT0_1 MIX1 INP0' ZERO"
++		cset "name='RX INT0_1 MIX1 INP1' ZERO"
++	]
++
++	Value {
++		PlaybackPriority 100
++		PlaybackPCM "hw:${CardId},1"
++		PlaybackChannels 2
++		PlaybackRate 48000
++	}
++}
++
++SectionDevice."Speaker" {
++	Comment "Speakers"
++
++	ConflictingDevice [
++		"Earpiece"
++		"Headphones"
++	]
++
++	EnableSequence [
++		cset "name='RX INT7_1 MIX1 INP0' RX5"
++		cset "name='RX INT8_1 MIX1 INP0' RX6"
++		cset "name='COMP7 Switch' 1"
++		cset "name='COMP8 Switch' 1"
++		cset "name='RX7 Digital Volume' 80"
++		cset "name='RX8 Digital Volume' 80"
++		cset "name='SpkrLeft COMP Switch' 1"
++		cset "name='SpkrLeft BOOST Switch' 1"
++		cset "name='SpkrLeft VISENSE Switch' 0"
++		cset "name='SpkrRight COMP Switch' 1"
++		cset "name='SpkrRight BOOST Switch' 1"
++		cset "name='SpkrRight VISENSE Switch' 0"
++		cset "name='SpkrLeft PA Volume' 10"
++		cset "name='SpkrRight PA Volume' 10"
++		cset "name='SpkrLeft DAC Switch' 1"
++		cset "name='SpkrRight DAC Switch' 1"
++	]
++
++	DisableSequence [
++		cset "name='SpkrLeft DAC Switch' 0"
++		cset "name='SpkrRight DAC Switch' 0"
++		cset "name='RX INT7_1 MIX1 INP0' ZERO"
++		cset "name='RX INT8_1 MIX1 INP0' ZERO"
++	]
++
++	Value {
++		PlaybackPriority 250
++		PlaybackPCM "hw:${CardId},1"
++		PlaybackChannels 2
++		PlaybackRate 48000
++	}
++}
++
++SectionDevice."Headphones" {
++	Comment "Headphones"
++
++	ConflictingDevice [
++		"Earpiece"
++		"Speaker"
++	]
++
++	EnableSequence [
++		cset "name='RX INT1_2 MUX' RX5"
++		cset "name='RX INT2_2 MUX' RX6"
++		cset "name='RX INT1 DEM MUX' CLSH_DSM_OUT"
++		cset "name='RX INT2 DEM MUX' CLSH_DSM_OUT"
++		cset "name='RX HPH Mode' 'Class-H Hi-Fi'"
++		cset "name='COMP1 Switch' 1"
++		cset "name='COMP2 Switch' 1"
++		cset "name='HPHL Volume' 20"
++		cset "name='HPHR Volume' 20"
++		cset "name='RX1 Mix Digital Volume' 84"
++		cset "name='RX2 Mix Digital Volume' 84"
++	]
++
++	DisableSequence [
++		cset "name='RX INT1_2 MUX' ZERO"
++		cset "name='RX INT2_2 MUX' ZERO"
++		cset "name='COMP1 Switch' 0"
++		cset "name='COMP2 Switch' 0"
++	]
++
++	Value {
++		PlaybackPriority 300
++		JackControl "Headphone Jack"
++		PlaybackPCM "hw:${CardId},1"
++		PlaybackChannels 2
++		PlaybackRate 48000
++	}
++}
++
++SectionDevice."Mic" {
++	Comment "Internal microphone"
++
++	EnableSequence [
++		cset "name='DMIC MUX0' DMIC0"
++	]
++
++	Value {
++		CapturePriority 100
++		CapturePCM "hw:${CardId},0"
++		CaptureChannels 1
++		CaptureRate 48000
++	}
++}
+diff --git a/device/testing/device-sony-maple/maple-bt.start b/device/testing/device-sony-maple/maple-bt.start
+new file mode 100644
+index 000000000..579ea657f
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-bt.start
+@@ -0,0 +1,10 @@
++#!/bin/sh
++# The WCN3990 Bluetooth firmware is requested before the root filesystem is mounted,
++# so the first probe fails. Rebind the driver once the firmware files are reachable.
++drv=/sys/bus/serial/drivers/hci_uart_qca
++dev=serial0-0
++if [ -e /sys/class/bluetooth/hci0 ] && ! hciconfig hci0 2>/dev/null | grep -q "UP"; then
++	[ -e $drv/$dev ] && echo $dev > $drv/unbind
++	sleep 1
++	echo $dev > $drv/bind
++fi
+diff --git a/device/testing/device-sony-maple/maple-dsp.start b/device/testing/device-sony-maple/maple-dsp.start
+new file mode 100644
+index 000000000..cbb8e2301
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-dsp.start
+@@ -0,0 +1,20 @@
++#!/bin/sh
++# ADSP and SLPI firmware lives on the root filesystem, so the kernel cannot boot them at probe time.
++# The ADSP must also finish its own start-up before the kernel opens the APR audio channel,
++# otherwise it stops publishing its QMI services (SLIMbus control among them).
++rp() { for r in /sys/class/remoteproc/remoteproc*; do [ "$(cat $r/name)" = "$1" ] && echo $r; done; }
++bindch() { d=$(ls /sys/bus/rpmsg/devices | grep "$1"); [ -n "$d" ] && echo "$d" > "/sys/bus/rpmsg/drivers/$2/bind" 2>/dev/null; }
++
++s=$(rp slpi); [ -n "$s" ] && [ "$(cat $s/state)" = offline ] && echo start > $s/state
++
++a=$(rp adsp)
++if [ -n "$a" ] && [ "$(cat $a/state)" = offline ]; then
++	echo 0 > /sys/bus/rpmsg/drivers_autoprobe
++	echo start > $a/state
++	sleep 2
++	bindch "17300000.*IPCRTR" qcom_smd_qrtr
++	bindch "17300000.*glink_ssr" qcom_glink_ssr
++	sleep 5
++	echo 1 > /sys/bus/rpmsg/drivers_autoprobe
++	bindch "17300000.*apr_audio_svc" "qcom,apr"
++fi
+diff --git a/device/testing/device-sony-maple/maple-gtk4-renderer.sh b/device/testing/device-sony-maple/maple-gtk4-renderer.sh
+new file mode 100644
+index 000000000..81809941f
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-gtk4-renderer.sh
+@@ -0,0 +1,2 @@
++# Adreno 540 (freedreno a5xx): the GTK4 GPU renderer faults the GPU and takes phoc down with it
++export GSK_RENDERER=cairo
+diff --git a/device/testing/device-sony-maple/maple-init b/device/testing/device-sony-maple/maple-init
+new file mode 100644
+index 000000000..46cdbf7a2
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-init
+@@ -0,0 +1,22 @@
++#!/bin/busybox sh
++# Bring-up watchdog wrapper around the postmarketOS initramfs /init.
++# If no USB host has configured the gadget after 100 s, save logs to the SD card's pmOS_boot
++# partition and reboot (a RAM-booted kernel then falls back to Android, where the logs are read).
++(
++	B=/bin/busybox
++	$B sleep 100
++	st=$($B cat /sys/class/udc/*/state 2>/dev/null)
++	[ "$st" = "configured" ] && exit 0
++	$B mkdir -p /maplelog
++	dev=$($B blkid 2>/dev/null | $B grep "pmOS_boot" | $B cut -d: -f1 | $B head -n1)
++	if [ -n "$dev" ] && $B mount "$dev" /maplelog; then
++		$B dmesg > /maplelog/maple-dmesg.txt
++		$B cp /pmOS_init.log /maplelog/maple-init.log 2>/dev/null
++		{ echo "udc state: $st"; $B ls -l /sys/class/udc; $B cat /proc/cmdline; $B ps; } > /maplelog/maple-udc.txt 2>&1
++		$B sync
++		$B umount /maplelog
++	fi
++	$B sync
++	$B reboot -f
++) &
++exec /init "$@"
+diff --git a/device/testing/device-sony-maple/maple-ucm.conf b/device/testing/device-sony-maple/maple-ucm.conf
+new file mode 100644
+index 000000000..6aaa18e64
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-ucm.conf
+@@ -0,0 +1,6 @@
++Syntax 2
++
++SectionUseCase."HiFi" {
++	File "/Sony/maple/HiFi.conf"
++	Comment "HiFi quality Music"
++}
+diff --git a/device/testing/device-sony-maple/maple-watchdog.start b/device/testing/device-sony-maple/maple-watchdog.start
+new file mode 100644
+index 000000000..5e1e99d89
+--- /dev/null
++++ b/device/testing/device-sony-maple/maple-watchdog.start
+@@ -0,0 +1,13 @@
++#!/bin/sh
++# Bring-up aid: after 150 s, if USB networking was never configured by a host, save logs and reboot.
++# Disable with: touch /etc/maple-no-watchdog
++(
++	sleep 150
++	st=$(cat /sys/class/udc/*/state 2>/dev/null)
++	ts=$(date +%s)
++	mkdir -p /var/log/maple
++	dmesg > /var/log/maple/dmesg-$ts.txt
++	{ echo "udc: $st"; ip addr; rc-status -a; } > /var/log/maple/status-$ts.txt 2>&1
++	sync
++	[ "$st" = "configured" ] || [ -e /etc/maple-no-watchdog ] || reboot -f
++) >/dev/null 2>&1 &
+diff --git a/device/testing/device-sony-maple/unudhcpd.usb0.confd b/device/testing/device-sony-maple/unudhcpd.usb0.confd
+new file mode 100644
+index 000000000..374c3c132
+--- /dev/null
++++ b/device/testing/device-sony-maple/unudhcpd.usb0.confd
+@@ -0,0 +1,2 @@
++UNUDHCPD_SERVER=172.16.42.1
++UNUDHCPD_CLIENT=172.16.42.2
+diff --git a/device/testing/firmware-sony-maple/APKBUILD b/device/testing/firmware-sony-maple/APKBUILD
+new file mode 100644
+index 000000000..577915659
+--- /dev/null
++++ b/device/testing/firmware-sony-maple/APKBUILD
+@@ -0,0 +1,15 @@
++pkgname=firmware-sony-maple
++pkgver=1
++pkgrel=2
++pkgdesc="Firmware for Sony Xperia XZ Premium (modem, WLAN, Bluetooth, GPU), extracted from the device"
++url="https://postmarketos.org"
++arch="aarch64"
++license="proprietary"
++options="!check !strip !archcheck !tracedeps pmb:cross-native"
++source=""
++
++package() {
++	mkdir -p "$pkgdir"/lib/firmware
++	cp -r "$startdir"/files/* "$pkgdir"/lib/firmware/
++	find "$pkgdir"/lib/firmware -type f -exec chmod 644 {} +
++}
+diff --git a/device/testing/linux-sony-maple/APKBUILD b/device/testing/linux-sony-maple/APKBUILD
+new file mode 100644
+index 000000000..eff70f236
+--- /dev/null
++++ b/device/testing/linux-sony-maple/APKBUILD
+@@ -0,0 +1,38 @@
++# Mainline kernel (msm8998-mainline fork) for Sony Xperia XZ Premium
++_flavor="sony-maple"
++pkgname=linux-$_flavor
++pkgver=6.18
++pkgrel=0
++_commit="4e0c53280d9757b3872d3823b9f94066669aa388"
++pkgdesc="Mainline kernel fork for Sony Xperia XZ Premium"
++arch="aarch64"
++_carch="arm64"
++url="https://github.com/msm8998-mainline/linux"
++license="GPL-2.0-only"
++options="!strip !check !tracedeps pmb:cross-native"
++makedepends="bash python3 py3-lxml bison findutils flex linux-headers openssl-dev perl postmarketos-installkernel xz"
++source="$url/archive/$_commit/linux-$_commit.tar.gz"
++builddir="$srcdir/linux-$_commit"
++
++prepare() {
++	default_prepare
++	make ARCH="$_carch" msm8998_defconfig maple.config
++}
++
++build() {
++	unset LDFLAGS
++	make ARCH="$_carch" CC="${CC:-gcc}" \
++		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
++}
++
++package() {
++	mkdir -p "$pkgdir"/boot
++	make zinstall dtbs_install \
++		ARCH="$_carch" \
++		INSTALL_PATH="$pkgdir"/boot \
++		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
++	install -D "$builddir"/include/config/kernel.release \
++		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
++}
++
++sha512sums="SKIP"
+diff --git a/device/testing/ta-service-yoshino/APKBUILD b/device/testing/ta-service-yoshino/APKBUILD
+new file mode 100644
+index 000000000..4f66e10c7
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/APKBUILD
+@@ -0,0 +1,36 @@
++pkgname=ta-service-yoshino
++pkgver=0_git20180925
++pkgrel=0
++pkgdesc="Trim Area and modem log QMI services (227-230) needed by Sony modems"
++url="https://github.com/andersson/ta-service"
++arch="aarch64"
++license="BSD-3-Clause"
++makedepends="qrtr-dev linux-headers"
++subpackages="$pkgname-openrc"
++options="!check"
++provides="ta-service"
++replaces="ta-service"
++source="main.c ta.c ta.h qmi_ta227.c qmi_ta227.h qmi_ta228.c qmi_ta228.h qmi_svc229.c qmi_svc229.h Makefile ta-service-yoshino.initd"
++builddir="$srcdir"
++
++build() {
++	make
++}
++
++package() {
++	install -Dm755 ta-service "$pkgdir"/usr/bin/ta-service
++	install -Dm755 "$srcdir"/ta-service-yoshino.initd "$pkgdir"/etc/init.d/ta-service
++}
++sha512sums="
++bd8488d1d930f3c1997ad08606e76996153fd4f8d7030f8cbc405ccc53eb23fe003e470c95eb0c3e875e944f769899c37e16d4877ee75db63135783605c15792  main.c
++043e5b41b9fd2ca82556caa0c7fccad52d9cff2a012be25e247c5dcf8c0e0f5a85699eaa2384bbb4fe4a34f6698e2c56d0c34148a519a441126ac9978ead96d0  ta.c
++c03320beefc0b5ad1902621c06fe8ceaeb1250ad1b918ff6508bcd2573f4659a245cffab0011097196e9b6250b0aaef0a1cc2411715e00b52d4b937c16dcaf94  ta.h
++b6ad96896d883dcafff4fe060849715a1dded5e9fce3d42d9f207c0ff91befbecd80778461cf7a5ba71bfeff9e10801b299b34ecb8b5de6835a0a4014e198d1e  qmi_ta227.c
++9385b62f5940ad1543d355af100a206ae9fb45723e588be62a0b4d2251dd3286494613f9867aaef9c414532269783003c0368ecf31c1113b143578cfcabf6a50  qmi_ta227.h
++d60c874db2798ba1c9109cb6b7aa48512b178efd802ebd940ef9bf2eea4828f67936301df3a0ac5e780d08d509adb0840b5db10c48dab988e390445ef9ca1f10  qmi_ta228.c
++c68175a4a60aa8cafe5bd28a4e25a803a4139f9ac9cd0640fd56bc179ac1d9bf4565ec22f6048883208565dad15cea70d0dd19ae10968b2ab0352d5e39bf7479  qmi_ta228.h
++2e5cef5452a16e8b5402d6823da5cb21d4f9e0eb9f4aa4c68471f01c93524028c5a93fee110476372075e72126750050b505bf9c15d3168c9411f4ccea79917d  qmi_svc229.c
++bd8735c58ea49842bd63e3f7e9722f5ca5b6e9a20709061149b2076d82ff0b39d2d1eb489dab613b6886937bb53b8435b6436d99177f25a401cf7d0af121cf5b  qmi_svc229.h
++3769f2f6be778482892575a98180f71427b4d7f04b8e77a8b1942ea6093921347fcacef62c46115da85ba542fc7860b685e2cfdfa253e9d62196eeafe70d678e  Makefile
++16a02ceb65cc82301ea632edb137e418598b023d82fd2cdb536c6048f32f56fabe14190e667f519fb863e4a17aa5faaeef097b59d83506ffa468686d3288406c  ta-service-yoshino.initd
++"
+diff --git a/device/testing/ta-service-yoshino/Makefile b/device/testing/ta-service-yoshino/Makefile
+new file mode 100644
+index 000000000..4b1aac097
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/Makefile
+@@ -0,0 +1,19 @@
++OUT := ta-service
++
++CFLAGS := -Wall -g
++LDFLAGS := -lqrtr
++
++SRCS := main.c qmi_ta227.c qmi_ta228.c qmi_svc229.c ta.c
++OBJS := $(SRCS:.c=.o)
++
++$(OUT): $(OBJS)
++	$(CC) -o $@ $^ $(LDFLAGS)
++
++%.c: %.qmi
++	qmic -k < $<
++
++install: $(OUT)
++	install -D -m 755 $< $(DESTDIR)$(prefix)/bin/$<
++
++clean:
++	rm -f $(OUT) $(OBJS)
+diff --git a/device/testing/ta-service-yoshino/main.c b/device/testing/ta-service-yoshino/main.c
+new file mode 100644
+index 000000000..454fd8f42
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/main.c
+@@ -0,0 +1,589 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <stdint.h>
++#include <string.h>
++#include <libqrtr.h>
++
++#include "qmi_ta227.h"
++#include "qmi_ta228.h"
++#include "qmi_svc229.h"
++#include "ta.h"
++
++#define NUM_SERVICES 4
++
++#define MAX(x, y) ((x) > (y) ? (x) : (y))
++
++extern char *__progname;
++
++static int iterator = 0;
++
++static int ta227_open(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 32);
++	struct ta227_open_resp resp;
++	struct ta227_open_req req = {};
++	unsigned int txn;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, TA227_OPEN,
++				 ta227_open_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "failed to decode TA227 open request\n");
++		resp.result = 1;
++	} else {
++		printf("[TA227] open %u %u\n", req.unknown1, req.unknown2);
++		resp.result = 0;
++
++		/* Reset iterator */
++		iterator = 0;
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, TA227_OPEN, txn,
++				 &resp, ta227_open_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "failed to encode TA227 open response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data,
++			  resp_buf.data_len);
++	if (ret < 0)
++		fprintf(stderr, "failed to send TA227 open response\n");
++
++	return 0;
++}
++
++static int ta227_close(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 32);
++	struct ta227_close_resp resp = { 0 };
++	struct ta227_close_req req = {};
++	unsigned int txn;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, TA227_CLOSE,
++				 ta227_close_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "failed to decode TA227 close request\n");
++		resp.result = 1;
++	} else {
++		resp.result = 0;
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, TA227_CLOSE, txn,
++				 &resp, ta227_close_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "failed to encode TA227 close response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data,
++			  resp_buf.data_len);
++	if (ret < 0)
++		fprintf(stderr, "failed to send TA227 close response\n");
++
++	return ret;
++}
++
++static int ta227_read(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 66000);
++	struct ta227_read_resp resp = {};
++	struct ta227_read_req req = {};
++	unsigned int txn;
++	size_t size;
++	void *buf;;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, TA227_READ,
++				 ta227_read_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[TA227] failed to decode read message\n");
++		resp.result = 1;
++	} else {
++		buf = ta_get(req.unit, &size);
++		printf("[TA227] read unit %u (req size %u) => %s %zu\n", req.unit,
++		       req.size, buf ? "len" : "MISSING", buf ? size : 0);
++
++		if (!buf || size > sizeof(resp.data)) {
++			resp.result = 1;
++		} else {
++			resp.result = 0;
++			resp.data_len = size;
++			memcpy(resp.data, buf, size);
++		}
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, TA227_READ, txn,
++				 &resp, ta227_read_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[TA227] failed to encode read response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data,
++			  resp_buf.data_len);
++	if (ret < 0)
++		printf("[TA227] failed to send read response\n");
++
++	return  ret;
++}
++
++static int ta227_iterate(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 64);
++	struct ta227_iterate_resp resp = { 0 };
++	struct ta227_iterate_req req = {};
++	unsigned int txn;
++	size_t size;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, TA227_ITERATE,
++				 ta227_iterate_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "failed to decode TA227 iterate request\n");
++		resp.result = 1;
++	} else {
++		iterator = ta_get_next(iterator, &size);
++		if (iterator < 0) {
++			resp.result = 1;
++		} else {
++			resp.result = 0;
++			resp.unit_valid = true;
++			resp.unit = iterator;
++
++			resp.size_valid = true;
++			resp.size = size;
++		}
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, TA227_ITERATE, txn,
++				 &resp, ta227_iterate_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "failed to encode TA227 iterate response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data,
++			  resp_buf.data_len);
++	if (ret < 0)
++		fprintf(stderr, "failed to send TA227 iterate response\n");
++
++
++	return ret;
++}
++
++static int handle_ta227(int sock, struct qrtr_packet *pkt)
++{
++	unsigned int msg_id;
++	int ret;
++
++	switch (pkt->type) {
++	case QRTR_TYPE_DATA:
++		ret = qmi_decode_header(pkt, &msg_id);
++		if (ret < 0)
++			return ret;
++
++		switch (msg_id) {
++		case TA227_OPEN:
++			ta227_open(sock, pkt);
++			break;
++		case TA227_CLOSE:
++			ta227_close(sock, pkt);
++			break;
++		case TA227_READ:
++			ta227_read(sock, pkt);
++			break;
++		case TA227_ITERATE:
++			ta227_iterate(sock, pkt);
++			break;
++		default:
++			fprintf(stderr, "Unhandled TA227 message: %d\n",
++				msg_id);
++			break;
++		}
++		break;
++	}
++
++	return 0;
++}
++
++static int ta228_get_size(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 32);
++	struct ta228_get_size_resp resp = {};
++	struct ta228_get_size_req req = {};
++	unsigned int txn;
++	size_t size;
++	void *buf;;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, TA228_GET_SIZE,
++				 ta228_get_size_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[TA228] failed to decode get_size message\n");
++		resp.result = 1;
++	} else {
++		buf = ta_get(req.unit, &size);
++		printf("[TA228] get_size unit %u => %s %zu\n", req.unit,
++		       buf ? "len" : "MISSING", buf ? size : 0);
++
++		if (!buf) {
++			resp.result = 1;
++		} else {
++			resp.result = 0;
++			resp.size_valid = true;
++			resp.size = size;;
++		}
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, TA228_GET_SIZE, txn,
++				 &resp, ta228_get_size_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[TA228] failed to encode get_size response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data,
++			  resp_buf.data_len);
++	if (ret < 0)
++		fprintf(stderr, "[TA228] failed to send response\n");
++
++	return ret;
++}
++
++static int ta228_read(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 66000);
++	struct ta228_read_resp resp = {};
++	struct ta228_read_req req = {};
++	unsigned int txn;
++	size_t size;
++	void *buf;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, TA228_READ,
++				 ta228_read_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[TA228] failed to decode message\n");
++		resp.result = 1;
++	} else {
++		buf = ta_get(req.unit, &size);
++		printf("[TA228] read unit %u => %s %zu\n", req.unit,
++		       buf ? "len" : "MISSING", buf ? size : 0);
++
++		if (!buf || size > sizeof(resp.data)) {
++			resp.result = 1;
++		} else {
++			resp.result = 0;
++			resp.data_len = size;
++			memcpy(resp.data, buf, size);
++		}
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, TA228_READ, txn,
++				 &resp, ta228_read_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[TA228] failed to encode response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data,
++			  resp_buf.data_len);
++	if (ret < 0)
++		printf("[TA228] failed to send response\n");
++
++	return ret;
++}
++
++static int handle_ta228(int sock, struct qrtr_packet *pkt)
++{
++	unsigned int msg_id;
++	int ret;
++
++	switch (pkt->type) {
++	case QRTR_TYPE_DATA:
++		ret = qmi_decode_header(pkt, &msg_id);
++		if (ret < 0)
++			return ret;
++
++		switch (msg_id) {
++		case TA228_GET_SIZE:
++			ta228_get_size(sock, pkt);
++			break;
++		case TA228_READ:
++			ta228_read(sock, pkt);
++			break;
++		default:
++			fprintf(stderr, "Unhandled TA228 message: %d\n", msg_id);
++			break;
++		}
++		break;
++	}
++
++	return 0;
++}
++
++static int svc229_handle_1(int sock, struct qrtr_packet *pkt)
++{
++	DEFINE_QRTR_PACKET(resp_buf, 66000);
++	struct svc229_resp resp = {};
++	struct svc229_req req = {};
++	unsigned int txn;
++	int ret;
++
++	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST, SVC229_MSG1,
++				 svc229_req_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[SVC229] failed to decode message\n");
++		resp.result = 1;
++	} else {
++		printf("[SVC229] msg1 %u\n", req.unknown);
++		resp.result = 0;
++		resp.data_len = 1;
++		resp.data[0] = 0;
++	}
++
++	ret = qmi_encode_message(&resp_buf, QMI_RESPONSE, SVC229_MSG1, txn,
++				 &resp, svc229_resp_ei);
++	if (ret < 0) {
++		fprintf(stderr, "[SVC229] failed to encode response\n");
++		return ret;
++	}
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp_buf.data, resp_buf.data_len);
++	if (ret < 0)
++		fprintf(stderr, "[SVC229] failed to send response\n");
++
++	return ret;
++}
++
++static int handle_svc229(int sock, struct qrtr_packet *pkt)
++{
++	unsigned int msg_id;
++	int ret;
++
++	switch (pkt->type) {
++	case QRTR_TYPE_DATA:
++		ret = qmi_decode_header(pkt, &msg_id);
++		if (ret < 0)
++			return ret;
++
++		switch (msg_id) {
++		case 1:
++			svc229_handle_1(sock, pkt);
++			break;
++		default:
++			fprintf(stderr, "Unhandled SVC229 message: %d\n", msg_id);
++			break;
++		}
++	}
++
++	return 0;
++}
++
++/*
++ * Service 230: the modem pushes its log lines to the AP as QMI requests and
++ * waits for the response. The layout below was observed on yoshino (maple):
++ *   0x01 u32 level, 0x02 u32 group, 0x03 string file, 0x04 u32 line,
++ *   0x05 string text
++ */
++static int handle_mlog(int sock, struct qrtr_packet *pkt)
++{
++	const uint8_t *p = pkt->data;
++	size_t len = pkt->data_len;
++	uint8_t resp[7 + 7 + 7];
++	char file[64] = "", text[1024] = "";
++	unsigned int line = 0, level = 0;
++	uint16_t txn, msg_id, tlv_len;
++	size_t off;
++	int ret;
++
++	if (pkt->type != QRTR_TYPE_DATA || len < 7)
++		return 0;
++
++	txn = p[1] | p[2] << 8;
++	msg_id = p[3] | p[4] << 8;
++
++	for (off = 7; off + 3 <= len; off += 3 + tlv_len) {
++		uint8_t type = p[off];
++		const uint8_t *v = p + off + 3;
++
++		tlv_len = p[off + 1] | p[off + 2] << 8;
++		if (off + 3 + tlv_len > len)
++			break;
++
++		if (type == 1 && tlv_len == 4)
++			level = v[0] | v[1] << 8 | v[2] << 16 | (unsigned)v[3] << 24;
++		else if (type == 4 && tlv_len == 4)
++			line = v[0] | v[1] << 8 | v[2] << 16 | (unsigned)v[3] << 24;
++		else if (type == 3 && tlv_len >= 2) {
++			size_t n = v[0] | v[1] << 8;
++
++			if (n > (size_t)tlv_len - 2)
++				n = tlv_len - 2;
++			if (n > sizeof(file) - 1)
++				n = sizeof(file) - 1;
++			memcpy(file, v + 2, n);
++			file[n] = '\0';
++		} else if (type >= 5) {
++			/* Free-form parts: keep the printable characters */
++			size_t used = strlen(text), i;
++
++			for (i = 0; i < tlv_len && used < sizeof(text) - 2; i++) {
++				if (v[i] >= 0x20 && v[i] < 0x7f)
++					text[used++] = v[i];
++			}
++			text[used++] = ' ';
++			text[used] = '\0';
++		}
++	}
++
++	printf("[MLOG] msg %u lvl %u %s:%u %s\n", msg_id, level, file, line, text);
++
++	/* Response: Sony-style u32 result (TLV 1) plus a standard QMI result (TLV 2) */
++	memset(resp, 0, sizeof(resp));
++	resp[0] = 2;
++	resp[1] = txn & 0xff;
++	resp[2] = txn >> 8;
++	resp[3] = msg_id & 0xff;
++	resp[4] = msg_id >> 8;
++	resp[5] = 14;
++	resp[7] = 1;
++	resp[8] = 4;
++	resp[14] = 2;
++	resp[15] = 4;
++
++	ret = qrtr_sendto(sock, pkt->node, pkt->port, resp, sizeof(resp));
++	if (ret < 0)
++		fprintf(stderr, "[MLOG] failed to send response\n");
++
++	return ret;
++}
++
++int main(int argc, char **argv)
++{
++	struct sockaddr_qrtr sq;
++	struct qrtr_packet pkt;
++	socklen_t sl;
++	char buf[4096];
++	fd_set rfds;
++	int fds[NUM_SERVICES];
++	int sock;
++	int nfds;
++	int ret;
++	int i;
++
++	if (argc != 2) {
++		fprintf(stderr, "%s <partition>\n", __progname);
++		exit(1);
++	}
++
++	setvbuf(stdout, NULL, _IOLBF, 0);
++
++	ret = ta_load(argv[1]);
++	if (ret < 0)
++		exit(1);
++
++	for (i = 0; i < NUM_SERVICES; i++) {
++		fds[i] = qrtr_open(0);
++		if (fds[i] < 0) {
++			fprintf(stderr, "failed to create qrtr socket");
++			exit(1);
++		}
++
++		ret = qrtr_publish(fds[i], 227 + i, 1, 0);
++		if (ret < 0) {
++			fprintf(stderr, "failed to publish service %d", 227 + i);
++			exit(1);
++		}
++	}
++
++	for (;;) {
++		FD_ZERO(&rfds);
++		nfds = 0;
++
++		for (i = 0; i < NUM_SERVICES; i++) {
++			FD_SET(fds[i], &rfds);
++			nfds = MAX(nfds, fds[i]);
++		}
++
++		ret = select(nfds + 1, &rfds, NULL, NULL, NULL);
++		if (ret < 0) {
++			fprintf(stderr, "select failed: %d\n", ret);
++			break;
++		} else if (ret == 0) {
++			continue;
++		}
++
++		for (i = 0; i < NUM_SERVICES; i++) {
++			sock = fds[i];
++
++			if (!FD_ISSET(sock, &rfds))
++				continue;
++
++			sl = sizeof(sq);
++			ret = recvfrom(sock, buf, sizeof(buf), 0,
++				       (struct sockaddr *)&sq, &sl);
++			if (ret < 0) {
++				fprintf(stderr, "recvfrom failed: %d\n", ret);
++				return ret;
++			}
++
++			ret = qrtr_decode(&pkt, buf, ret, &sq);
++			if (ret < 0) {
++				fprintf(stderr, "failed to decode message\n");
++				return ret;
++			}
++
++			switch (i) {
++			case 0:
++				handle_ta227(sock, &pkt);
++				break;
++			case 1:
++				handle_ta228(sock, &pkt);
++				break;
++			case 2:
++				handle_svc229(sock, &pkt);
++				break;
++			case 3:
++				handle_mlog(sock, &pkt);
++				break;
++			}
++		}
++	}
++
++	return 0;
++}
+diff --git a/device/testing/ta-service-yoshino/qmi_svc229.c b/device/testing/ta-service-yoshino/qmi_svc229.c
+new file mode 100644
+index 000000000..7545eda65
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/qmi_svc229.c
+@@ -0,0 +1,71 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#include <errno.h>
++#include <string.h>
++#include "qmi_svc229.h"
++
++struct qmi_elem_info svc229_req_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct svc229_req, unknown),
++	},
++	{}
++};
++
++struct qmi_elem_info svc229_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct svc229_resp, result),
++	},
++	{
++		.data_type = QMI_DATA_LEN,
++		.elem_len = 1,
++		.elem_size = sizeof(uint8_t),
++		.tlv_type = 16,
++		.offset = offsetof(struct svc229_resp, data_len),
++	},
++	{
++		.data_type = QMI_UNSIGNED_1_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint8_t),
++		.array_type = VAR_LEN_ARRAY,
++		.tlv_type = 16,
++		.offset = offsetof(struct svc229_resp, data),
++	},
++	{}
++};
++
+diff --git a/device/testing/ta-service-yoshino/qmi_svc229.h b/device/testing/ta-service-yoshino/qmi_svc229.h
+new file mode 100644
+index 000000000..00df57b9d
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/qmi_svc229.h
+@@ -0,0 +1,54 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#ifndef __QMI_SVC229_H__
++#define __QMI_SVC229_H__
++
++#include <stdint.h>
++#include <stdbool.h>
++
++#include "libqrtr.h"
++
++#define SVC229_MSG1 1
++
++struct svc229_req {
++	uint32_t unknown;
++};
++
++struct svc229_resp {
++	uint32_t result;
++	uint32_t data_len;
++	uint8_t data[1];
++};
++
++extern struct qmi_elem_info svc229_req_ei[];
++extern struct qmi_elem_info svc229_resp_ei[];
++
++#endif
+diff --git a/device/testing/ta-service-yoshino/qmi_ta227.c b/device/testing/ta-service-yoshino/qmi_ta227.c
+new file mode 100644
+index 000000000..352a5a9ea
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/qmi_ta227.c
+@@ -0,0 +1,165 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#include <errno.h>
++#include <string.h>
++#include "qmi_ta227.h"
++
++struct qmi_elem_info ta227_open_req_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta227_open_req, unknown1),
++	},
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 2,
++		.offset = offsetof(struct ta227_open_req, unknown2),
++	},
++	{}
++};
++
++struct qmi_elem_info ta227_open_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta227_open_resp, result),
++	},
++	{}
++};
++
++struct qmi_elem_info ta227_close_req_ei[] = {
++	{}
++};
++
++struct qmi_elem_info ta227_close_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta227_close_resp, result),
++	},
++	{}
++};
++
++struct qmi_elem_info ta227_read_req_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta227_read_req, unit),
++	},
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 2,
++		.offset = offsetof(struct ta227_read_req, size),
++	},
++	{}
++};
++
++struct qmi_elem_info ta227_read_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta227_read_resp, result),
++	},
++	{
++		.data_type = QMI_DATA_LEN,
++		.elem_len = 1,
++		.elem_size = sizeof(uint16_t),
++		.tlv_type = 16,
++		.offset = offsetof(struct ta227_read_resp, data_len),
++	},
++	{
++		.data_type = QMI_UNSIGNED_1_BYTE,
++		.elem_len = 65535,
++		.elem_size = sizeof(uint8_t),
++		.array_type = VAR_LEN_ARRAY,
++		.tlv_type = 16,
++		.offset = offsetof(struct ta227_read_resp, data),
++	},
++	{}
++};
++
++struct qmi_elem_info ta227_iterate_req_ei[] = {
++	{}
++};
++
++struct qmi_elem_info ta227_iterate_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta227_iterate_resp, result),
++	},
++	{
++		.data_type = QMI_OPT_FLAG,
++		.elem_len = 1,
++		.elem_size = sizeof(bool),
++		.tlv_type = 16,
++		.offset = offsetof(struct ta227_iterate_resp, unit_valid),
++	},
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 16,
++		.offset = offsetof(struct ta227_iterate_resp, unit),
++	},
++	{
++		.data_type = QMI_OPT_FLAG,
++		.elem_len = 1,
++		.elem_size = sizeof(bool),
++		.tlv_type = 17,
++		.offset = offsetof(struct ta227_iterate_resp, size_valid),
++	},
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 17,
++		.offset = offsetof(struct ta227_iterate_resp, size),
++	},
++	{}
++};
++
+diff --git a/device/testing/ta-service-yoshino/qmi_ta227.h b/device/testing/ta-service-yoshino/qmi_ta227.h
+new file mode 100644
+index 000000000..410e3a3b5
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/qmi_ta227.h
+@@ -0,0 +1,91 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#ifndef __QMI_TA227_H__
++#define __QMI_TA227_H__
++
++#include <stdint.h>
++#include <stdbool.h>
++
++#include "libqrtr.h"
++
++#define TA227_OPEN 1
++#define TA227_CLOSE 2
++#define TA227_READ 4
++#define TA227_ITERATE 7
++
++struct ta227_open_req {
++	uint32_t unknown1;
++	uint32_t unknown2;
++};
++
++struct ta227_open_resp {
++	uint32_t result;
++};
++
++struct ta227_close_req {
++};
++
++struct ta227_close_resp {
++	uint32_t result;
++};
++
++struct ta227_read_req {
++	uint32_t unit;
++	uint32_t size;
++};
++
++struct ta227_read_resp {
++	uint32_t result;
++	uint32_t data_len;
++	uint8_t data[65535];
++};
++
++struct ta227_iterate_req {
++};
++
++struct ta227_iterate_resp {
++	uint32_t result;
++	bool unit_valid;
++	uint32_t unit;
++	bool size_valid;
++	uint32_t size;
++};
++
++extern struct qmi_elem_info ta227_open_req_ei[];
++extern struct qmi_elem_info ta227_open_resp_ei[];
++extern struct qmi_elem_info ta227_close_req_ei[];
++extern struct qmi_elem_info ta227_close_resp_ei[];
++extern struct qmi_elem_info ta227_read_req_ei[];
++extern struct qmi_elem_info ta227_read_resp_ei[];
++extern struct qmi_elem_info ta227_iterate_req_ei[];
++extern struct qmi_elem_info ta227_iterate_resp_ei[];
++
++#endif
+diff --git a/device/testing/ta-service-yoshino/qmi_ta228.c b/device/testing/ta-service-yoshino/qmi_ta228.c
+new file mode 100644
+index 000000000..b145c4924
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/qmi_ta228.c
+@@ -0,0 +1,107 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#include <errno.h>
++#include <string.h>
++#include "qmi_ta228.h"
++
++struct qmi_elem_info ta228_get_size_req_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta228_get_size_req, unit),
++	},
++	{}
++};
++
++struct qmi_elem_info ta228_get_size_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta228_get_size_resp, result),
++	},
++	{
++		.data_type = QMI_OPT_FLAG,
++		.elem_len = 1,
++		.elem_size = sizeof(bool),
++		.tlv_type = 16,
++		.offset = offsetof(struct ta228_get_size_resp, size_valid),
++	},
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 16,
++		.offset = offsetof(struct ta228_get_size_resp, size),
++	},
++	{}
++};
++
++struct qmi_elem_info ta228_read_req_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta228_read_req, unit),
++	},
++	{}
++};
++
++struct qmi_elem_info ta228_read_resp_ei[] = {
++	{
++		.data_type = QMI_UNSIGNED_4_BYTE,
++		.elem_len = 1,
++		.elem_size = sizeof(uint32_t),
++		.tlv_type = 1,
++		.offset = offsetof(struct ta228_read_resp, result),
++	},
++	{
++		.data_type = QMI_DATA_LEN,
++		.elem_len = 1,
++		.elem_size = sizeof(uint16_t),
++		.tlv_type = 16,
++		.offset = offsetof(struct ta228_read_resp, data_len),
++	},
++	{
++		.data_type = QMI_UNSIGNED_1_BYTE,
++		.elem_len = 65535,
++		.elem_size = sizeof(uint8_t),
++		.array_type = VAR_LEN_ARRAY,
++		.tlv_type = 16,
++		.offset = offsetof(struct ta228_read_resp, data),
++	},
++	{}
++};
++
+diff --git a/device/testing/ta-service-yoshino/qmi_ta228.h b/device/testing/ta-service-yoshino/qmi_ta228.h
+new file mode 100644
+index 000000000..ad12c6e83
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/qmi_ta228.h
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#ifndef __QMI_TA228_H__
++#define __QMI_TA228_H__
++
++#include <stdint.h>
++#include <stdbool.h>
++
++#include "libqrtr.h"
++
++#define TA228_GET_SIZE 1
++#define TA228_READ 2
++
++struct ta228_get_size_req {
++	uint32_t unit;
++};
++
++struct ta228_get_size_resp {
++	uint32_t result;
++	bool size_valid;
++	uint32_t size;
++};
++
++struct ta228_read_req {
++	uint32_t unit;
++};
++
++struct ta228_read_resp {
++	uint32_t result;
++	uint32_t data_len;
++	uint8_t data[65535];
++};
++
++extern struct qmi_elem_info ta228_get_size_req_ei[];
++extern struct qmi_elem_info ta228_get_size_resp_ei[];
++extern struct qmi_elem_info ta228_read_req_ei[];
++extern struct qmi_elem_info ta228_read_resp_ei[];
++
++#endif
+diff --git a/device/testing/ta-service-yoshino/ta-service-yoshino.initd b/device/testing/ta-service-yoshino/ta-service-yoshino.initd
+new file mode 100644
+index 000000000..e964134b8
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/ta-service-yoshino.initd
+@@ -0,0 +1,23 @@
++#!/sbin/openrc-run
++# Sony modems read their configuration (Trim Area units) from the AP over QMI
++# and push their log lines to it. Without this the modem never finishes booting.
++supervisor=supervise-daemon
++
++name="Sony Trim Area service"
++description="QMI services 227-230 for the Sony modem (TA units, modem log)"
++
++command="/usr/bin/ta-service"
++command_args="${ta_image:-/var/lib/ta/TA.img}"
++output_log="/var/log/ta-service.log"
++error_log="/var/log/ta-service.log"
++
++depend() {
++	before rmtfs
++}
++
++start_pre() {
++	[ -e "${ta_image:-/var/lib/ta/TA.img}" ] || {
++		eerror "No Trim Area image at ${ta_image:-/var/lib/ta/TA.img}"
++		return 1
++	}
++}
+diff --git a/device/testing/ta-service-yoshino/ta.c b/device/testing/ta-service-yoshino/ta.c
+new file mode 100644
+index 000000000..1652c21b4
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/ta.c
+@@ -0,0 +1,190 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <stdint.h>
++#include <unistd.h>
++
++#define TA_MAGIC	0x3bf8e9c1
++#define TA_BLOCK_SIZE	0x20000
++
++typedef uint32_t __le32;
++
++struct unit {
++	struct unit *next;
++
++	unsigned id;
++	size_t len;
++
++	uint8_t data[];
++};
++
++struct phys_unit {
++	__le32 id;
++	__le32 len;
++	__le32 magic;
++	__le32 reserved;
++	uint8_t data[];
++};
++
++struct phys_block {
++	__le32 magic;
++	__le32 unknown[2];
++};
++
++static struct unit *units;
++
++static void ta_parse_block(void *ptr, void *end)
++{
++	struct phys_unit *phys_unit;
++	struct unit **pp;
++	struct unit *unit;
++
++	for (;;) {
++		phys_unit = ptr;
++		if ((uint8_t *)ptr + sizeof(*phys_unit) > (uint8_t *)end)
++			break;
++		if (phys_unit->magic != TA_MAGIC)
++			break;
++
++		if ((uint8_t *)ptr + sizeof(*phys_unit) + phys_unit->len > (uint8_t *)end)
++			break;
++
++		unit = malloc(sizeof(struct unit) + phys_unit->len);
++		unit->id = phys_unit->id;
++		unit->len = phys_unit->len;
++		memcpy(unit->data, phys_unit->data, phys_unit->len);
++
++		/* A later copy of a unit supersedes an earlier one */
++		for (pp = &units; *pp; pp = &(*pp)->next) {
++			if ((*pp)->id == unit->id) {
++				struct unit *old = *pp;
++				*pp = old->next;
++				free(old);
++				break;
++			}
++		}
++
++		unit->next = units;
++		units = unit;
++
++		ptr += sizeof(struct phys_unit) + ((phys_unit->len + 3) & ~3);
++	}
++}
++
++int ta_load(const char *path)
++{
++	struct phys_block *phys_block;
++	off_t offset;
++	void *mem;
++	int fd;
++	int n;
++
++	mem = malloc(TA_BLOCK_SIZE);
++	if (!mem) {
++		fprintf(stderr, "failed to allocate scratch buffer");
++		exit(1);
++	}
++
++	fd = open(path, O_RDONLY);
++	if (fd < 0) {
++		fprintf(stderr, "failed to open %s", path);
++		exit(1);
++	}
++
++	for (offset = 0; ; offset += TA_BLOCK_SIZE) {
++		n = pread(fd, mem, sizeof(struct phys_block), offset);
++		if (n != sizeof(struct phys_block))
++			break;
++
++		phys_block = mem;
++		if (phys_block->magic == TA_MAGIC) {
++			n = pread(fd, mem, TA_BLOCK_SIZE, offset);
++			if (n < 0) {
++				fprintf(stderr, "failed to read ta phys_block");
++				exit(1);
++			}
++
++			if (n < TA_BLOCK_SIZE)
++				break;
++
++			ta_parse_block(mem + sizeof(struct phys_block),
++				       mem + TA_BLOCK_SIZE);
++		}
++	}
++
++	close(fd);
++	free(mem);
++
++	return 0;
++}
++
++void *ta_get(unsigned id, size_t *len)
++{
++	struct unit *unit;
++
++	for (unit = units; unit; unit = unit->next) {
++		if (unit->id == id) {
++			*len = unit->len;
++			return unit->data;
++		}
++	}
++
++	return NULL;
++}
++
++int ta_get_next(int id, size_t *len)
++{
++	struct unit *unit;
++
++	if (!units)
++		return -1;
++
++	if (!id) {
++		*len = units->len;
++		return units->id;
++	}
++
++	for (unit = units; unit; unit = unit->next) {
++		if (unit->id == id)
++			break;
++	}
++
++	if (!unit || !unit->next)
++		return -1;
++
++	unit = unit->next;
++
++	*len = unit->len;
++	return unit->id;
++}
+diff --git a/device/testing/ta-service-yoshino/ta.h b/device/testing/ta-service-yoshino/ta.h
+new file mode 100644
+index 000000000..390d60c46
+--- /dev/null
++++ b/device/testing/ta-service-yoshino/ta.h
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (c) 2018, Bjorn Andersson <bjorn@kryo.se>
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ * this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors
++ * may be used to endorse or promote products derived from this software without
++ * specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ * POSSIBILITY OF SUCH DAMAGE.
++ */
++#ifndef __TA_H__
++#define __TA_H__
++
++int ta_load(const char *path);
++void *ta_get(unsigned id, size_t *len);
++int ta_get_next(int id, size_t *len);
++
++#endif
+-- 
+2.47.3
+

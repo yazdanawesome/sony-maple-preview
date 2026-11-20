@@ -1,0 +1,31 @@
+From 034a3329edd36977c6391f81014595224d80d7b4 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 13:51:03 +0500
+Subject: [PATCH 55/73] arm64: dts: qcom: maple: drive both flash LED channels
+ like downstream
+
+---
+ .../boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts    | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+index 9b3fb3495..22eaba5aa 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+@@ -341,9 +341,10 @@ &pmi8998_flash {
+ 	led-0 {
+ 		function = LED_FUNCTION_FLASH;
+ 		color = <LED_COLOR_ID_WHITE>;
+-		led-sources = <1>;
+-		led-max-microamp = <500000>;
+-		flash-max-microamp = <1000000>;
++		/* Downstream: flash0+flash1 ganged (switch0 led-mask 3), torch 200 mA and flash 1 A per channel */
++		led-sources = <1 2>;
++		led-max-microamp = <400000>;
++		flash-max-microamp = <2000000>;
+ 		flash-max-timeout-us = <1280000>;
+ 	};
+ };
+-- 
+2.47.3
+

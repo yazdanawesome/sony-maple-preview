@@ -1,0 +1,46 @@
+From 17105dea00de3747b7464acd75ddbfe9d5affdd8 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 16:48:14 +0500
+Subject: [PATCH 26/73] ASoC: codecs: wcd9335: optional ground switch
+ detection; maple: turn it off
+
+Downstream msm8998.c for the Xperia XZ Premium does not set gnd_det_en
+(ANA_MBHC_MECH reads 0xb5 there).
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ .../arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts | 1 +
+ sound/soc/codecs/wcd9335.c                                    | 4 +++-
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+index 7437ef616..9b3fb3495 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+@@ -502,6 +502,7 @@ wcd9335: codec@1,0 {
+ 			 * limits 75/137/237/500 mV from msm8998.c.
+ 			 */
+ 			qcom,ground-jack-type-normally-closed;
++			qcom,mbhc-no-ground-detect;
+ 			qcom,mbhc-buttons-vthreshold-microvolt = <75000 137000 237000 500000
+ 								  500000 500000 500000 500000>;
+ 
+diff --git a/sound/soc/codecs/wcd9335.c b/sound/soc/codecs/wcd9335.c
+index 8250acf93..70bc60a76 100644
+--- a/sound/soc/codecs/wcd9335.c
++++ b/sound/soc/codecs/wcd9335.c
+@@ -5069,7 +5069,9 @@ static int wcd9335_mbhc_init(struct snd_soc_component *comp)
+ 	cfg->anc_micbias = MIC_BIAS_2;
+ 	cfg->v_hs_max = WCD9335_MBHC_HS_V_MAX;
+ 	cfg->num_btn = WCD_MBHC_DEF_BUTTONS;
+-	cfg->gnd_det_en = true;
++	/* Sony yoshino: downstream leaves the ground switch detection off */
++	cfg->gnd_det_en = !of_property_read_bool(wcd->dev->of_node,
++						  "qcom,mbhc-no-ground-detect");
+ 	wcd_dt_parse_mbhc_data(wcd->dev, cfg);
+ 
+ 	intr_ids->mbhc_sw_intr = regmap_irq_get_virq(wcd->irq_data,
+-- 
+2.47.3
+

@@ -1,0 +1,27 @@
+From 1f4cac8fdf1e470e850277c221c508831f83cba1 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 23:03:17 +0500
+Subject: [PATCH 29/73] maple.config: enable AppArmor and autofs for Ubuntu
+ Touch
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ arch/arm64/configs/maple.config | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index 6c300fbaf..c64e284a4 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -41,3 +41,8 @@ CONFIG_SND_SOC_WSA881X=y
+ CONFIG_SOUNDWIRE=y
+ CONFIG_SOUNDWIRE_QCOM=y
+ CONFIG_SND_SOC_SIMPLE_AMPLIFIER=y
++# Ubuntu Touch: AppArmor confinement and systemd automounts
++CONFIG_SECURITY_APPARMOR=y
++CONFIG_DEFAULT_SECURITY_APPARMOR=y
++CONFIG_LSM="landlock,lockdown,yama,apparmor,bpf"
++CONFIG_AUTOFS_FS=y
+-- 
+2.47.3
+

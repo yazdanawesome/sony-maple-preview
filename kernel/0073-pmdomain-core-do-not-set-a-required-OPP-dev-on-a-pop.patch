@@ -1,0 +1,44 @@
+From e907ec4fc7129b5335b56cffe552d659a8feb9d6 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Wed, 18 Nov 2026 21:52:46 +0500
+Subject: [PATCH 73/73] pmdomain: core: do not set a required OPP dev on a
+ populated OPP table
+
+genpd_set_required_opp_dev() runs after the domain's attach_dev callback.
+The qcom CPRh driver fills the CPU OPP table in that callback, so
+dev_pm_opp_set_config() hit its WARN_ON(!list_empty(opp_list)) and failed
+the whole attach with -EBUSY (no cpufreq on MSM8998). Skip the required
+device in that case; CPRh resolves required-opps from DT itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/pmdomain/core.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
+index 61c2277c9..a26c6aa17 100644
+--- a/drivers/pmdomain/core.c
++++ b/drivers/pmdomain/core.c
+@@ -3138,6 +3138,19 @@ static int genpd_set_required_opp_dev(struct device *dev,
+ 	if (!dev_pm_opp_of_has_required_opp(base_dev))
+ 		return 0;
+ 
++	/*
++	 * The domain's attach_dev callback may already have populated the
++	 * device's OPP table (qcom CPRh adds the CPU OPPs to the virtual
++	 * device, which shares the table with the CPU through its DT node),
++	 * and a required device can only be set on an empty table. Such a
++	 * provider resolves required-opps itself: leave the table alone.
++	 */
++	if (dev_pm_opp_get_opp_count(dev) > 0 ||
++	    dev_pm_opp_get_opp_count(base_dev) > 0) {
++		dev_dbg(dev, "OPP table already populated, no required dev\n");
++		return 0;
++	}
++
+ 	ret = dev_pm_opp_set_config(base_dev, &config);
+ 	if (ret < 0)
+ 		return ret;
+-- 
+2.47.3
+

@@ -1,0 +1,41 @@
+From 781e5b3251079f123b50b6dbe8a8413f11f19055 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 13:53:58 +0500
+Subject: [PATCH 13/73] arm64: dts: qcom: msm8998-sony-xperia-yoshino-maple:
+ power the earpiece enable line from 1.8 V
+
+The hog drove EAR_EN high on the default VIN0 supply with a pull-down;
+the vendor kernel uses VIN1 (1.8 V) without bias.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ .../dts/qcom/msm8998-sony-xperia-yoshino-maple.dts   | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+index 8bad112a6..a54250a4f 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+@@ -544,6 +544,18 @@ &lpass_q6_smmu {
+ 
+ /* Earpiece amplifier enable */
+ &pm8005_gpios {
++	pinctrl-names = "default";
++	pinctrl-0 = <&ear_en_default>;
++
++	/* 1.8 V push-pull, as the vendor kernel configures it */
++	ear_en_default: ear-en-default-state {
++		pins = "gpio1";
++		function = "normal";
++		power-source = <1>;
++		bias-disable;
++		output-high;
++	};
++
+ 	ear-en-hog {
+ 		gpio-hog;
+ 		gpios = <1 GPIO_ACTIVE_HIGH>;
+-- 
+2.47.3
+

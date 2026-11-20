@@ -1,0 +1,25 @@
+From 4d2acb5f0ab67dd9d3a251ecd2a3787d23ebd823 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 03:52:46 +0500
+Subject: [PATCH 31/73] maple.config: enable the Qualcomm Sensor Manager IIO
+ driver
+
+---
+ arch/arm64/configs/maple.config | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index c64e284a4..6af90fd81 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -46,3 +46,7 @@ CONFIG_SECURITY_APPARMOR=y
+ CONFIG_DEFAULT_SECURITY_APPARMOR=y
+ CONFIG_LSM="landlock,lockdown,yama,apparmor,bpf"
+ CONFIG_AUTOFS_FS=y
++# Qualcomm Sensor Manager (SLPI sensors over QMI)
++CONFIG_IIO_QCOM_SMGR=y
++CONFIG_IIO_BUFFER=y
++CONFIG_IIO_KFIFO_BUF=y
+-- 
+2.47.3
+

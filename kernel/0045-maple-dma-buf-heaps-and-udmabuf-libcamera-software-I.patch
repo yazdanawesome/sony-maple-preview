@@ -1,0 +1,24 @@
+From 482057814b0d08e878991d12fa034d394d1f639f Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 08:03:00 +0500
+Subject: [PATCH 45/73] maple: dma-buf heaps and udmabuf (libcamera software
+ ISP)
+
+---
+ arch/arm64/configs/maple.config | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index bbaf173bc..ed284a449 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -61,3 +61,6 @@ CONFIG_V4L_PLATFORM_DRIVERS=y
+ CONFIG_VIDEO_QCOM_CAMSS=y
+ CONFIG_VIDEO_CAMERA_SENSOR=y
+ CONFIG_VIDEO_IMX258=y
++CONFIG_DMABUF_HEAPS=y
++CONFIG_DMABUF_HEAPS_SYSTEM=y
++CONFIG_UDMABUF=y
+-- 
+2.47.3
+

@@ -1,0 +1,597 @@
+From 07d3995ef28bb20653f7c7a45d017555e1fcaaee Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 13:11:10 +0500
+Subject: [PATCH 12/73] ASoC: wcd9335: SoundWire master and WSA881x speakers on
+ the Xperia XZ Premium
+
+The WCD9335 has a SoundWire master (v1.1.0) behind an AHB bridge, with
+the two WSA881x speaker amplifiers on it. Add what was missing:
+
+- soundwire: qcom: the bridge registers sit at 0xc29 on the WCD9335
+  instead of 0xc85 as on the WCD934x.
+- wcd9335: SWR register definitions, the SoundWire interrupt (bit 4 of
+  the third status byte), a clock for the master that opens the codec
+  MCLK gate (the master probes before the ASoC component does), child
+  device population, RX INT7/INT8 chain widgets with the boost path and
+  the SPK1/SPK2 outputs.
+- apq8096: SoundWire stream prepare/enable for links with amplifiers.
+- dts: controller and amplifier nodes, link codecs and routing. The
+  amplifier enable lines are hogged high instead of being handed to the
+  wsa881x driver: power cycling the amplifiers on every runtime suspend
+  made re-enumeration time out now and then, after which the device
+  stayed in runtime PM error state until reboot.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ .../msm8998-sony-xperia-yoshino-maple.dts     |  67 ++++++++-
+ arch/arm64/configs/maple.config               |   3 +
+ drivers/soundwire/qcom.c                      |  13 +-
+ sound/soc/codecs/wcd9335.c                    | 142 +++++++++++++++++-
+ sound/soc/codecs/wcd9335.h                    |  10 ++
+ sound/soc/qcom/Kconfig                        |   1 +
+ sound/soc/qcom/apq8096.c                      |  99 +++++++++++-
+ 7 files changed, 327 insertions(+), 8 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+index 2068f62a8..8bad112a6 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+@@ -113,6 +113,7 @@ four_k_disp_dcdc_en: 4k-disp-dcdc-en-state {
+ };
+ 
+ &tlmm {
++
+ 	gpio-line-names = "", /* GPIO_0 */
+ 			  "",
+ 			  "",
+@@ -387,7 +388,9 @@ sound {
+ 				"DMIC1", "MIC BIAS1",
+ 				"DMIC2", "MIC BIAS3",
+ 				"DMIC3", "MIC BIAS4",
+-				"AMIC2", "MIC BIAS2";
++				"AMIC2", "MIC BIAS2",
++				"SpkrLeft IN", "SPK1 OUT",
++				"SpkrRight IN", "SPK2 OUT";
+ 
+ 		mm1-dai-link {
+ 			link-name = "MultiMedia1";
+@@ -417,7 +420,8 @@ platform {
+ 			};
+ 
+ 			codec {
+-				sound-dai = <&wcd9335 AIF4_PB>;
++				sound-dai = <&wcd9335 AIF4_PB>, <&left_spkr>,
++					    <&right_spkr>, <&swm 0>;
+ 			};
+ 		};
+ 
+@@ -476,6 +480,44 @@ wcd9335: codec@1,0 {
+ 			vdd-tx-supply = <&vreg_s4a_1p8>;
+ 			vdd-rx-supply = <&vreg_s4a_1p8>;
+ 			vdd-io-supply = <&vreg_s4a_1p8>;
++
++			#clock-cells = <0>;
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			swm: soundwire@c29 {
++				compatible = "qcom,soundwire-v1.3.0";
++				reg = <0xc29 0x40>;
++				interrupts-extended = <&wcd9335 20>;
++
++				qcom,dout-ports = <6>;
++				qcom,din-ports = <2>;
++				qcom,ports-sinterval-low = /bits/ 8 <0x07 0x1f 0x3f 0x7 0x1f 0x3f 0x0f 0x0f>;
++				qcom,ports-offset1 = /bits/ 8 <0x01 0x02 0x0c 0x6 0x12 0x0d 0x07 0x0a>;
++				qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x1f 0x00 0x00 0x1f 0x00 0x00>;
++
++				#sound-dai-cells = <1>;
++				clocks = <&wcd9335>;
++				clock-names = "iface";
++				#address-cells = <2>;
++				#size-cells = <0>;
++
++				left_spkr: speaker@0,1 {
++					compatible = "sdw10217201000";
++					reg = <0 1>;
++					#thermal-sensor-cells = <0>;
++					sound-name-prefix = "SpkrLeft";
++					#sound-dai-cells = <0>;
++				};
++
++				right_spkr: speaker@0,2 {
++					compatible = "sdw10217201000";
++					reg = <0 2>;
++					#thermal-sensor-cells = <0>;
++					sound-name-prefix = "SpkrRight";
++					#sound-dai-cells = <0>;
++				};
++			};
+ 		};
+ 	};
+ };
+@@ -509,3 +551,24 @@ ear-en-hog {
+ 		line-name = "EAR_EN";
+ 	};
+ };
++
++&tlmm {
++	/*
++	 * Keep the WSA881x amplifiers out of shutdown: power cycling them on
++	 * every runtime suspend makes re-enumeration on the WCD9335 SoundWire
++	 * master unreliable.
++	 */
++	wsa-left-en-hog {
++		gpio-hog;
++		gpios = <65 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "wsa-left-en";
++	};
++
++	wsa-right-en-hog {
++		gpio-hog;
++		gpios = <66 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "wsa-right-en";
++	};
++};
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index 2d95889f3..21e5828c1 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -37,3 +37,6 @@ CONFIG_VL53L0X_I2C=y
+ CONFIG_INPUT_UINPUT=y
+ CONFIG_SUSPEND=y
+ CONFIG_PM_SLEEP=y
++CONFIG_SND_SOC_WSA881X=y
++CONFIG_SOUNDWIRE=y
++CONFIG_SOUNDWIRE_QCOM=y
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+index 5b3078220..6c3b814d6 100644
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -178,6 +178,8 @@ struct qcom_swrm_ctrl {
+ 	struct sdw_bus bus;
+ 	struct device *dev;
+ 	struct regmap *regmap;
++	/* offset of the AHB bridge registers relative to the WCD934x layout */
++	int ahb_shift;
+ 	u32 max_reg;
+ 	const unsigned int *reg_layout;
+ 	void __iomem *mmio;
+@@ -284,12 +286,12 @@ static int qcom_swrm_ahb_reg_read(struct qcom_swrm_ctrl *ctrl, int reg,
+ 	int ret;
+ 
+ 	/* pg register + offset */
+-	ret = regmap_bulk_write(wcd_regmap, SWRM_AHB_BRIDGE_RD_ADDR_0,
++	ret = regmap_bulk_write(wcd_regmap, SWRM_AHB_BRIDGE_RD_ADDR_0 + ctrl->ahb_shift,
+ 			  (u8 *)&reg, 4);
+ 	if (ret < 0)
+ 		return SDW_CMD_FAIL;
+ 
+-	ret = regmap_bulk_read(wcd_regmap, SWRM_AHB_BRIDGE_RD_DATA_0,
++	ret = regmap_bulk_read(wcd_regmap, SWRM_AHB_BRIDGE_RD_DATA_0 + ctrl->ahb_shift,
+ 			       val, 4);
+ 	if (ret < 0)
+ 		return SDW_CMD_FAIL;
+@@ -303,13 +305,13 @@ static int qcom_swrm_ahb_reg_write(struct qcom_swrm_ctrl *ctrl,
+ 	struct regmap *wcd_regmap = ctrl->regmap;
+ 	int ret;
+ 	/* pg register + offset */
+-	ret = regmap_bulk_write(wcd_regmap, SWRM_AHB_BRIDGE_WR_DATA_0,
++	ret = regmap_bulk_write(wcd_regmap, SWRM_AHB_BRIDGE_WR_DATA_0 + ctrl->ahb_shift,
+ 			  (u8 *)&val, 4);
+ 	if (ret)
+ 		return SDW_CMD_FAIL;
+ 
+ 	/* write address register */
+-	ret = regmap_bulk_write(wcd_regmap, SWRM_AHB_BRIDGE_WR_ADDR_0,
++	ret = regmap_bulk_write(wcd_regmap, SWRM_AHB_BRIDGE_WR_ADDR_0 + ctrl->ahb_shift,
+ 			  (u8 *)&reg, 4);
+ 	if (ret)
+ 		return SDW_CMD_FAIL;
+@@ -1511,6 +1513,9 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 		ctrl->regmap = dev_get_regmap(dev->parent, NULL);
+ 		if (!ctrl->regmap)
+ 			return -EINVAL;
++		/* WCD9335 has the bridge at 0xc29 instead of 0xc85 */
++		if (of_device_is_compatible(dev->parent->of_node, "slim217,1a0"))
++			ctrl->ahb_shift = 0xc29 - SWRM_AHB_BRIDGE_WR_DATA_0;
+ 	} else {
+ 		ctrl->reg_read = qcom_swrm_cpu_reg_read;
+ 		ctrl->reg_write = qcom_swrm_cpu_reg_write;
+diff --git a/sound/soc/codecs/wcd9335.c b/sound/soc/codecs/wcd9335.c
+index 1c050b8c1..724ef9f69 100644
+--- a/sound/soc/codecs/wcd9335.c
++++ b/sound/soc/codecs/wcd9335.c
+@@ -11,6 +11,8 @@
+ #include <linux/bitops.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/clk.h>
++#include <linux/clk-provider.h>
++#include <linux/of_platform.h>
+ #include <linux/delay.h>
+ #include <linux/kernel.h>
+ #include <linux/slimbus.h>
+@@ -298,6 +300,7 @@ struct wcd_slim_codec_dai_data {
+ struct wcd9335_codec {
+ 	struct device *dev;
+ 	struct clk *mclk;
++	struct clk_hw swclk_hw;
+ 	struct clk *native_clk;
+ 	u32 mclk_rate;
+ 
+@@ -2424,6 +2427,14 @@ static const struct snd_soc_dapm_route wcd9335_audio_map[] = {
+ 	WCD9335_INTERPOLATOR_PATH(7),
+ 	WCD9335_INTERPOLATOR_PATH(8),
+ 
++	/* SoundWire speaker amplifiers */
++	{"RX INT7 CHAIN", NULL, "RX INT7 INTERP"},
++	{"RX INT7 CHAIN", NULL, "RX_BIAS"},
++	{"SPK1 OUT", NULL, "RX INT7 CHAIN"},
++	{"RX INT8 CHAIN", NULL, "RX INT8 INTERP"},
++	{"RX INT8 CHAIN", NULL, "RX_BIAS"},
++	{"SPK2 OUT", NULL, "RX INT8 CHAIN"},
++
+ 	/* EAR PA */
+ 	{"RX INT0 DEM MUX", "CLSH_DSM_OUT", "RX INT0 INTERP"},
+ 	{"RX INT0 DAC", NULL, "RX INT0 DEM MUX"},
+@@ -4267,8 +4278,50 @@ static int wcd9335_codec_enable_mclk(struct snd_soc_dapm_widget *w,
+ 	return 0;
+ }
+ 
++static int wcd9335_codec_spk_boost_event(struct snd_soc_dapm_widget *w,
++					 struct snd_kcontrol *kc, int event)
++{
++	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
++	u16 boost_path_ctl, boost_path_cfg1, reg, reg_mix;
++
++	if (!strcmp(w->name, "RX INT7 CHAIN")) {
++		boost_path_ctl = WCD9335_CDC_BOOST0_BOOST_PATH_CTL;
++		boost_path_cfg1 = WCD9335_CDC_RX7_RX_PATH_CFG1;
++		reg = WCD9335_CDC_RX7_RX_PATH_CTL;
++		reg_mix = WCD9335_CDC_RX7_RX_PATH_MIX_CTL;
++	} else {
++		boost_path_ctl = WCD9335_CDC_BOOST1_BOOST_PATH_CTL;
++		boost_path_cfg1 = WCD9335_CDC_RX8_RX_PATH_CFG1;
++		reg = WCD9335_CDC_RX8_RX_PATH_CTL;
++		reg_mix = WCD9335_CDC_RX8_RX_PATH_MIX_CTL;
++	}
++
++	switch (event) {
++	case SND_SOC_DAPM_PRE_PMU:
++		snd_soc_component_update_bits(comp, boost_path_ctl, 0x10, 0x10);
++		snd_soc_component_update_bits(comp, boost_path_cfg1, 0x01, 0x01);
++		/* unmute the primary and mix paths */
++		snd_soc_component_update_bits(comp, reg, 0x10, 0x00);
++		snd_soc_component_update_bits(comp, reg_mix, 0x10, 0x00);
++		break;
++	case SND_SOC_DAPM_POST_PMD:
++		snd_soc_component_update_bits(comp, boost_path_cfg1, 0x01, 0x00);
++		snd_soc_component_update_bits(comp, boost_path_ctl, 0x10, 0x00);
++		break;
++	}
++
++	return 0;
++}
++
+ static const struct snd_soc_dapm_widget wcd9335_dapm_widgets[] = {
+-	/* TODO SPK1 & SPK2 OUT*/
++	SND_SOC_DAPM_OUTPUT("SPK1 OUT"),
++	SND_SOC_DAPM_OUTPUT("SPK2 OUT"),
++	SND_SOC_DAPM_MIXER_E("RX INT7 CHAIN", SND_SOC_NOPM, 0, 0, NULL, 0,
++			     wcd9335_codec_spk_boost_event,
++			     SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
++	SND_SOC_DAPM_MIXER_E("RX INT8 CHAIN", SND_SOC_NOPM, 0, 0, NULL, 0,
++			     wcd9335_codec_spk_boost_event,
++			     SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+ 	SND_SOC_DAPM_OUTPUT("EAR"),
+ 	SND_SOC_DAPM_OUTPUT("HPHL"),
+ 	SND_SOC_DAPM_OUTPUT("HPHR"),
+@@ -4891,6 +4944,8 @@ static bool wcd9335_is_volatile_register(struct device *dev, unsigned int reg)
+ {
+ 	switch (reg) {
+ 	case WCD9335_INTR_PIN1_STATUS0...WCD9335_INTR_PIN2_CLEAR3:
++	case WCD9335_SWR_AHB_BRIDGE_RD_DATA_0...WCD9335_SWR_AHB_BRIDGE_RD_DATA_3:
++	case WCD9335_SWR_AHB_BRIDGE_ACCESS_STATUS:
+ 	case WCD9335_ANA_MBHC_RESULT_3:
+ 	case WCD9335_ANA_MBHC_RESULT_2:
+ 	case WCD9335_ANA_MBHC_RESULT_1:
+@@ -4950,6 +5005,11 @@ static const struct regmap_irq wcd9335_codec_irqs[] = {
+ 			.type_reg_mask	= BIT(0),
+ 		},
+ 	},
++	/* INTR_REG 2 */
++	[WCD9335_IRQ_SOUNDWIRE] = {
++		.reg_offset = 2,
++		.mask = BIT(4),
++	},
+ };
+ 
+ static const unsigned int wcd9335_config_regs[] = {
+@@ -5068,6 +5128,77 @@ static int wcd9335_irq_init(struct wcd9335_codec *wcd)
+ 	return 0;
+ }
+ 
++/*
++ * Clock for the SoundWire master inside the codec (WSA881x speaker
++ * amplifiers hang off it). It needs the codec MCLK and master bias.
++ */
++static int wcd9335_swclk_prepare(struct clk_hw *hw)
++{
++	struct wcd9335_codec *wcd = container_of(hw, struct wcd9335_codec, swclk_hw);
++	int ret;
++
++	ret = clk_prepare_enable(wcd->mclk);
++	if (ret)
++		return ret;
++
++	/*
++	 * The SoundWire master probes before the ASoC component, so open the
++	 * codec MCLK gate here as well.
++	 */
++	regmap_update_bits(wcd->regmap, WCD9335_CODEC_RPM_CLK_GATE,
++			   WCD9335_CODEC_RPM_CLK_GATE_MCLK_GATE_MASK, 0);
++	wcd9335_enable_master_bias(wcd);
++	wcd9335_enable_mclk(wcd);
++	/* v2.0 codecs: take the SoundWire NPL clock out of delay test mode */
++	regmap_update_bits(wcd->regmap, WCD9335_REG(0x80, 0x3b), 0x10, 0x00);
++	regmap_update_bits(wcd->regmap, WCD9335_CDC_CLK_RST_CTRL_SWR_CONTROL,
++			   WCD9335_CDC_SWR_CLK_EN_MASK, WCD9335_CDC_SWR_CLK_EN_MASK);
++	return 0;
++}
++
++static void wcd9335_swclk_unprepare(struct clk_hw *hw)
++{
++	struct wcd9335_codec *wcd = container_of(hw, struct wcd9335_codec, swclk_hw);
++
++	regmap_update_bits(wcd->regmap, WCD9335_CDC_CLK_RST_CTRL_SWR_CONTROL,
++			   WCD9335_CDC_SWR_CLK_EN_MASK, 0);
++	wcd9335_disable_mclk(wcd);
++	wcd9335_disable_master_bias(wcd);
++	clk_disable_unprepare(wcd->mclk);
++}
++
++static unsigned long wcd9335_swclk_recalc_rate(struct clk_hw *hw,
++					       unsigned long parent_rate)
++{
++	return 9600000;
++}
++
++static const struct clk_ops wcd9335_swclk_ops = {
++	.prepare = wcd9335_swclk_prepare,
++	.unprepare = wcd9335_swclk_unprepare,
++	.recalc_rate = wcd9335_swclk_recalc_rate,
++};
++
++static int wcd9335_register_swclk(struct wcd9335_codec *wcd)
++{
++	struct clk_init_data init = {
++		.name = "wcd9335-swclk",
++		.ops = &wcd9335_swclk_ops,
++	};
++	int ret;
++
++	if (!of_property_present(wcd->dev->of_node, "#clock-cells"))
++		return 0;
++
++	wcd->swclk_hw.init = &init;
++	ret = devm_clk_hw_register(wcd->dev, &wcd->swclk_hw);
++	if (ret)
++		return ret;
++
++	return devm_of_clk_add_hw_provider(wcd->dev, of_clk_hw_simple_get,
++					   &wcd->swclk_hw);
++}
++
+ static int wcd9335_slim_probe(struct slim_device *slim)
+ {
+ 	struct device *dev = &slim->dev;
+@@ -5141,6 +5272,15 @@ static int wcd9335_slim_status(struct slim_device *sdev,
+ 
+ 	wcd9335_probe(wcd);
+ 
++	ret = wcd9335_register_swclk(wcd);
++	if (ret)
++		dev_warn(dev, "Failed to register the SoundWire clock: %d\n", ret);
++
++	/* SoundWire master, if described */
++	ret = devm_of_platform_populate(dev);
++	if (ret)
++		dev_warn(dev, "Failed to populate child devices: %d\n", ret);
++
+ 	return 0;
+ }
+ 
+diff --git a/sound/soc/codecs/wcd9335.h b/sound/soc/codecs/wcd9335.h
+index 490fc4414..d9d5c5057 100644
+--- a/sound/soc/codecs/wcd9335.h
++++ b/sound/soc/codecs/wcd9335.h
+@@ -537,7 +537,9 @@
+ #define WCD9335_PAGE12_PAGE_REGISTER		WCD9335_REG(0x0c, 0x000)
+ #define WCD9335_CDC_CLSH_K2_MSB			WCD9335_REG(0x0c, 0x00a)
+ #define WCD9335_CDC_CLSH_K2_LSB			WCD9335_REG(0x0c, 0x00b)
++#define WCD9335_CDC_BOOST0_BOOST_PATH_CTL	WCD9335_REG(0x0c, 0x019)
+ #define WCD9335_CDC_BOOST0_BOOST_CTL		WCD9335_REG(0x0c, 0x01a)
++#define WCD9335_CDC_BOOST1_BOOST_PATH_CTL	WCD9335_REG(0x0c, 0x021)
+ #define WCD9335_CDC_BOOST0_BOOST_CFG1		WCD9335_REG(0x0c, 0x01b)
+ #define WCD9335_CDC_BOOST0_BOOST_CFG2		WCD9335_REG(0x0c, 0x01c)
+ #define WCD9335_CDC_BOOST1_BOOST_CTL		WCD9335_REG(0x0c, 0x022)
+@@ -626,6 +628,14 @@
+ #define WCD9335_SLIM_PGD_RX_PORT_MULTI_CHNL_0(p) WCD9335_REG(0, (0x140 + 4 * p))
+ 
+ #define	WCD9335_IRQ_SLIMBUS			0
++#define	WCD9335_IRQ_SOUNDWIRE			20
++
++#define WCD9335_SWR_AHB_BRIDGE_WR_DATA_0	WCD9335_REG(0x0c, 0x029)
++#define WCD9335_SWR_AHB_BRIDGE_RD_DATA_0	WCD9335_REG(0x0c, 0x035)
++#define WCD9335_SWR_AHB_BRIDGE_RD_DATA_3	WCD9335_REG(0x0c, 0x038)
++#define WCD9335_SWR_AHB_BRIDGE_ACCESS_STATUS	WCD9335_REG(0x0c, 0x03a)
++#define WCD9335_CDC_CLK_RST_CTRL_SWR_CONTROL	WCD9335_REG(0x0d, 0x043)
++#define WCD9335_CDC_SWR_CLK_EN_MASK		BIT(0)
+ #define	WCD9335_IRQ_MBHC_SW_DET			8
+ #define	WCD9335_IRQ_MBHC_ELECT_INS_REM_DET	9
+ #define	WCD9335_IRQ_MBHC_BUTTON_PRESS_DET	10
+diff --git a/sound/soc/qcom/Kconfig b/sound/soc/qcom/Kconfig
+index e6e24f3b9..b1a94d5b1 100644
+--- a/sound/soc/qcom/Kconfig
++++ b/sound/soc/qcom/Kconfig
+@@ -162,6 +162,7 @@ config SND_SOC_MSM8996
+ 	depends on COMMON_CLK
+ 	select SND_SOC_QDSP6
+ 	select SND_SOC_QCOM_COMMON
++	select SND_SOC_QCOM_SDW if SOUNDWIRE
+ 	help
+ 	  Support for Qualcomm Technologies LPASS audio block in
+ 	  APQ8096 SoC-based systems.
+diff --git a/sound/soc/qcom/apq8096.c b/sound/soc/qcom/apq8096.c
+index 4f6594cc7..b26762e05 100644
+--- a/sound/soc/qcom/apq8096.c
++++ b/sound/soc/qcom/apq8096.c
+@@ -7,12 +7,20 @@
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+ #include <sound/pcm.h>
++#include <linux/soundwire/sdw.h>
+ #include "common.h"
++#include "sdw.h"
++#include "qdsp6/q6afe.h"
+ 
+ #define SLIM_MAX_TX_PORTS 16
+ #define SLIM_MAX_RX_PORTS 16
+ #define WCD9335_DEFAULT_MCLK_RATE	9600000
+ 
++struct apq8096_snd_data {
++	struct sdw_stream_runtime *sruntime[AFE_PORT_MAX];
++	bool stream_prepared[AFE_PORT_MAX];
++};
++
+ static int apq8096_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 				      struct snd_pcm_hw_params *params)
+ {
+@@ -34,8 +42,18 @@ static int msm_snd_hw_params(struct snd_pcm_substream *substream,
+ 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+ 	u32 rx_ch[SLIM_MAX_RX_PORTS], tx_ch[SLIM_MAX_TX_PORTS];
++	struct apq8096_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	struct sdw_stream_runtime *sruntime;
++	struct snd_soc_dai *dai;
+ 	u32 rx_ch_cnt = 0, tx_ch_cnt = 0;
+-	int ret = 0;
++	int ret = 0, i;
++
++	/* SoundWire speaker amplifiers behind the codec, if any */
++	for_each_rtd_codec_dais(rtd, i, dai) {
++		sruntime = snd_soc_dai_get_stream(dai, substream->stream);
++		if (!IS_ERR_OR_NULL(sruntime))
++			data->sruntime[cpu_dai->id] = sruntime;
++	}
+ 
+ 	ret = snd_soc_dai_get_channel_map(codec_dai,
+ 				&tx_ch_cnt, tx_ch, &rx_ch_cnt, rx_ch);
+@@ -60,8 +78,81 @@ static int msm_snd_hw_params(struct snd_pcm_substream *substream,
+ 	return ret;
+ }
+ 
++static int apq8096_snd_prepare(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct apq8096_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct sdw_stream_runtime *sruntime = data->sruntime[cpu_dai->id];
++	int ret;
++
++	if (!sruntime)
++		return 0;
++
++	if (data->stream_prepared[cpu_dai->id]) {
++		sdw_disable_stream(sruntime);
++		sdw_deprepare_stream(sruntime);
++		data->stream_prepared[cpu_dai->id] = false;
++	}
++
++	ret = sdw_prepare_stream(sruntime);
++	if (ret)
++		return ret;
++
++	ret = sdw_enable_stream(sruntime);
++	if (ret) {
++		sdw_deprepare_stream(sruntime);
++		return ret;
++	}
++	data->stream_prepared[cpu_dai->id] = true;
++
++	return 0;
++}
++
++static int apq8096_snd_hw_free(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct apq8096_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct sdw_stream_runtime *sruntime = data->sruntime[cpu_dai->id];
++
++	if (sruntime && data->stream_prepared[cpu_dai->id]) {
++		sdw_disable_stream(sruntime);
++		sdw_deprepare_stream(sruntime);
++		data->stream_prepared[cpu_dai->id] = false;
++	}
++
++	return 0;
++}
++
++static void apq8096_snd_shutdown(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct apq8096_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct sdw_stream_runtime *sruntime = data->sruntime[cpu_dai->id];
++	struct snd_soc_dai *dai;
++	int i;
++
++	if (!sruntime) {
++		for_each_rtd_codec_dais(rtd, i, dai) {
++			sruntime = snd_soc_dai_get_stream(dai, substream->stream);
++			if (!IS_ERR_OR_NULL(sruntime))
++				break;
++			sruntime = NULL;
++		}
++	}
++
++	data->sruntime[cpu_dai->id] = NULL;
++	sdw_release_stream(sruntime);
++}
++
+ static const struct snd_soc_ops apq8096_ops = {
++	.startup = qcom_snd_sdw_startup,
+ 	.hw_params = msm_snd_hw_params,
++	.prepare = apq8096_snd_prepare,
++	.hw_free = apq8096_snd_hw_free,
++	.shutdown = apq8096_snd_shutdown,
+ };
+ 
+ static int apq8096_init(struct snd_soc_pcm_runtime *rtd)
+@@ -105,6 +196,7 @@ static void apq8096_add_be_ops(struct snd_soc_card *card)
+ 
+ static int apq8096_platform_probe(struct platform_device *pdev)
+ {
++	struct apq8096_snd_data *data;
+ 	struct snd_soc_card *card;
+ 	struct device *dev = &pdev->dev;
+ 	int ret;
+@@ -113,6 +205,11 @@ static int apq8096_platform_probe(struct platform_device *pdev)
+ 	if (!card)
+ 		return -ENOMEM;
+ 
++	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
++	if (!data)
++		return -ENOMEM;
++	snd_soc_card_set_drvdata(card, data);
++
+ 	card->driver_name = "apq8096";
+ 	card->dev = dev;
+ 	card->owner = THIS_MODULE;
+-- 
+2.47.3
+

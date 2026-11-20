@@ -1,0 +1,68 @@
+From 372c91ebf8e957bbcd6e4ecec6cc010c3a6c3905 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 03:34:50 +0500
+Subject: [PATCH] device-sony-maple: wait for the modem before blocking rpmsg
+ autoprobe
+
+---
+ device/testing/device-sony-maple/APKBUILD        |  4 ++--
+ device/testing/device-sony-maple/maple-dsp.start | 12 ++++++++++++
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/device/testing/device-sony-maple/APKBUILD b/device/testing/device-sony-maple/APKBUILD
+index 27d4b0852..8d5b5e270 100644
+--- a/device/testing/device-sony-maple/APKBUILD
++++ b/device/testing/device-sony-maple/APKBUILD
+@@ -2,7 +2,7 @@
+ pkgname=device-sony-maple
+ pkgdesc="Sony Xperia XZ Premium"
+ pkgver=1
+-pkgrel=18
++pkgrel=19
+ url="https://postmarketos.org"
+ license="MIT"
+ arch="aarch64"
+@@ -66,7 +66,7 @@ e74dc0209fb67e4554e2ebd5f5a2bb5891ce009829533effba4a15196d5867181dd07f7e5598c6e9
+ b100f9e09803a2d6bf0ca76b0fe73f541c4771dceb0771c48968439282df6e04c3d5d91c7da74a989e725451c57f9a0e0edb87aa7e6c33859e3e8df90fe0055d  maple-bt.start
+ 66b8d3e029b6ce8e0503241a80cf5d641830143cb7e81768bfd3bbe793003b661c73ac76a5a3fb622862381317624ac9ca979f0d828c2a4861a0fe21e5b8b475  unudhcpd.usb0.confd
+ 8692b03ef5951179e8e2d622285925d8db9ec1999fe71c5611a37ba67f7c44b209c44ae4f467dfb3bb96f4b3257a243dc3060bf73e218d372fd06ca31e9e8de0  10-wifi-powersave-off.conf
+-3467f6bc963fde2987e2f27abd0e6f298d619c9720c506f6d5bfc40b70fb773bc36272d34034da097b0faea039a9a8694e9d6724f7463718d871887eeccc70ef  maple-dsp.start
++590635bfc9d63ca48704b188de53dd7a21bdf91af52765f52fe373ca48f9145b0f2b212d94ba0ec0dc356991772faff5362e57fd958f1d27bf04d9dfb11f8097  maple-dsp.start
+ f7b9001c1f5ced849481f5b5b5b0d54e16217e69b9a7e6716eee7d2c20d8993244f0481b37c2d03c8c1db2f0ab07336138b72be8a3c630eb625513d22f780eae  maple-HiFi.conf
+ cfcd1f5a04feaaee8ea32c473046bc4bae5cd70961ced7b2729fb3456e86caf13ad1d6cef36d96e08ed197bfb3b069d5a40afc4c9557477b3703797d68839883  maple-ucm.conf
+ 32af76c7b1a865ef2ee750e5003ca9f800f5ec1fca73c6b5b691fbe1e1f13a53844338db3abf05d1d68a6e68690067a919c53bd3bef8d6e5f96682ee922efa31  maple-gtk4-renderer.sh
+diff --git a/device/testing/device-sony-maple/maple-dsp.start b/device/testing/device-sony-maple/maple-dsp.start
+index cbb8e2301..670d595bc 100644
+--- a/device/testing/device-sony-maple/maple-dsp.start
++++ b/device/testing/device-sony-maple/maple-dsp.start
+@@ -2,11 +2,18 @@
+ # ADSP and SLPI firmware lives on the root filesystem, so the kernel cannot boot them at probe time.
+ # The ADSP must also finish its own start-up before the kernel opens the APR audio channel,
+ # otherwise it stops publishing its QMI services (SLIMbus control among them).
++# rpmsg autoprobe is switched off for that window, and it is global: a modem that comes up
++# inside it keeps its IPCRTR channel unbound, cannot reach rmtfs and crashes ~40 s later.
++# So wait for the modem first (rmtfs starts it), and probe any channel left unbound at the end.
+ rp() { for r in /sys/class/remoteproc/remoteproc*; do [ "$(cat $r/name)" = "$1" ] && echo $r; done; }
+ bindch() { d=$(ls /sys/bus/rpmsg/devices | grep "$1"); [ -n "$d" ] && echo "$d" > "/sys/bus/rpmsg/drivers/$2/bind" 2>/dev/null; }
+ 
+ s=$(rp slpi); [ -n "$s" ] && [ "$(cat $s/state)" = offline ] && echo start > $s/state
+ 
++m=$(rp 4080000.remoteproc)
++i=0
++while [ -n "$m" ] && [ "$(cat $m/state)" != running ] && [ $i -lt 60 ]; do sleep 0.5; i=$((i+1)); done
++
+ a=$(rp adsp)
+ if [ -n "$a" ] && [ "$(cat $a/state)" = offline ]; then
+ 	echo 0 > /sys/bus/rpmsg/drivers_autoprobe
+@@ -18,3 +25,8 @@ if [ -n "$a" ] && [ "$(cat $a/state)" = offline ]; then
+ 	echo 1 > /sys/bus/rpmsg/drivers_autoprobe
+ 	bindch "17300000.*apr_audio_svc" "qcom,apr"
+ fi
++
++for d in /sys/bus/rpmsg/devices/*; do
++	[ -e "$d/driver" ] || echo "${d##*/}" > /sys/bus/rpmsg/drivers_probe 2>/dev/null
++done
++exit 0
+-- 
+2.47.3
+

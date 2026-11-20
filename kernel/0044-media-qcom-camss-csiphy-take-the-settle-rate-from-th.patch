@@ -1,0 +1,50 @@
+From dd41b3b23ed227932d6206e1a5e17de3fc9e8ad8 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 07:45:20 +0500
+Subject: [PATCH 44/73] media: qcom: camss: csiphy: take the settle rate from
+ the timer clock
+
+csiphy_set_clock_rates() stored the rate of every rated clock in
+timer_clk_rate, so on msm8998, where the csiphyN core clock is rated too,
+the settle count was computed from 274.29 MHz instead of the 200 MHz timer.
+
+Same change as porthole-dev/pmaports 0035 (Giuseppe Maggio).
+---
+ drivers/media/platform/qcom/camss/camss-csiphy.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
+index 2de97f58f..119a06113 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
+@@ -130,6 +130,9 @@ static u8 csiphy_get_bpp(const struct csiphy_format_info *formats,
+ 	return formats[0].bpp;
+ }
+ 
++static bool csiphy_match_clock_name(const char *clock_name,
++				    const char *format, int index);
++
+ /*
+  * csiphy_set_clock_rates - Calculate and set clock rates on CSIPHY module
+  * @csiphy: CSIPHY device
+@@ -180,9 +183,15 @@ static int csiphy_set_clock_rates(struct csiphy_device *csiphy)
+ 				return -EINVAL;
+ 			}
+ 
+-			csiphy->timer_clk_rate = round_rate;
++			/*
++			 * Only the timer clock drives the settle counter; the
++			 * msm8998 PHYs also rate their own csiphyN core clock.
++			 */
++			if (csiphy_match_clock_name(clock->name, "csiphy%d_timer",
++						    csiphy->id))
++				csiphy->timer_clk_rate = round_rate;
+ 
+-			ret = clk_set_rate(clock->clk, csiphy->timer_clk_rate);
++			ret = clk_set_rate(clock->clk, round_rate);
+ 			if (ret < 0) {
+ 				dev_err(dev, "clk set rate failed: %d\n", ret);
+ 				return ret;
+-- 
+2.47.3
+

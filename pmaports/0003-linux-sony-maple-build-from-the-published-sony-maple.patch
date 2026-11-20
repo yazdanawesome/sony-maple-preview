@@ -1,0 +1,40 @@
+From 89aa15db02d53948b7c4d790986d0e6b4a70a3b7 Mon Sep 17 00:00:00 2001
+From: Boomerangz <1622641+Boomerangz@users.noreply.github.com>
+Date: Mon, 16 Nov 2026 22:33:48 +0500
+Subject: [PATCH] linux-sony-maple: build from the published sony-maple-6.18
+ branch
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ device/testing/linux-sony-maple/APKBUILD | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/device/testing/linux-sony-maple/APKBUILD b/device/testing/linux-sony-maple/APKBUILD
+index eff70f236..b7416a859 100644
+--- a/device/testing/linux-sony-maple/APKBUILD
++++ b/device/testing/linux-sony-maple/APKBUILD
+@@ -3,11 +3,11 @@ _flavor="sony-maple"
+ pkgname=linux-$_flavor
+ pkgver=6.18
+ pkgrel=0
+-_commit="4e0c53280d9757b3872d3823b9f94066669aa388"
++_commit="10875f80c16d0c70f86f233827243f3bd9d7ad63"
+ pkgdesc="Mainline kernel fork for Sony Xperia XZ Premium"
+ arch="aarch64"
+ _carch="arm64"
+-url="https://github.com/msm8998-mainline/linux"
++url="https://github.com/Boomerangz/linux"
+ license="GPL-2.0-only"
+ options="!strip !check !tracedeps pmb:cross-native"
+ makedepends="bash python3 py3-lxml bison findutils flex linux-headers openssl-dev perl postmarketos-installkernel xz"
+@@ -35,4 +35,6 @@ package() {
+ 		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
+ }
+ 
+-sha512sums="SKIP"
++sha512sums="
++30b34fe5ba1f93224341edc1630fba8509cbc8469d3bc807ded0ea99428b25dfea00565cee895b4ba7bf8a8012cbc97f6674a7fe82154ce4b09fdb9f2b27b842  linux-10875f80c16d0c70f86f233827243f3bd9d7ad63.tar.gz
++"
+-- 
+2.47.3
+

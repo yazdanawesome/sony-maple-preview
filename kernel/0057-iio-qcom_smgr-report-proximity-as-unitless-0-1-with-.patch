@@ -1,0 +1,41 @@
+From 048f752975b6d13ad4200df9cd695526bdf8fb61 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 14:43:20 +0500
+Subject: [PATCH 57/73] iio: qcom_smgr: report proximity as unitless 0/1 with
+ scale 1
+
+Userspace like sensorfw truncates raw*scale to an integer, so 65536 * (1/65536)
+rounded to 0.99995 and never crossed a threshold of 1.
+---
+ drivers/iio/common/qcom_smgr/qcom_smgr.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/iio/common/qcom_smgr/qcom_smgr.c b/drivers/iio/common/qcom_smgr/qcom_smgr.c
+index 302adf739..7b5253ea6 100644
+--- a/drivers/iio/common/qcom_smgr/qcom_smgr.c
++++ b/drivers/iio/common/qcom_smgr/qcom_smgr.c
+@@ -311,8 +311,8 @@ static void qcom_smgr_buffering_report_handler(struct qmi_handle *hdl,
+ 	if (sensor->type == SNS_SMGR_SENSOR_TYPE_PROX_LIGHT) {
+ 		temp = le32_to_cpu(iio_data.values[0]);
+ 		temp >>= SMGR_VALUE_DECIMAL_OFFSET;
+-		temp = ~temp & 1;
+-		temp *= sensor->data_types[0].range;
++		/* IIO convention: a larger value means closer; unitless 1 = near, 0 = far (scale 1) */
++		temp = temp & 1;
+ 		iio_data.values[0] = cpu_to_le32(temp);
+ 	}
+ 
+@@ -457,6 +457,10 @@ static int qcom_smgr_iio_read_raw(struct iio_dev *iio_dev,
+ 		*val = priv->sensor->data_types[0].cur_sample_rate;
+ 		return IIO_VAL_INT;
+ 	case IIO_CHAN_INFO_SCALE:
++		if (chan->type == IIO_PROXIMITY) {
++			*val = 1;
++			return IIO_VAL_INT;
++		}
+ 		*val = 1;
+ 		*val2 = 1 << SMGR_VALUE_DECIMAL_OFFSET;
+ 		return IIO_VAL_FRACTIONAL;
+-- 
+2.47.3
+

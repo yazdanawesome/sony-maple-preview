@@ -1,0 +1,49 @@
+From e2c75d9fc23dbf094e5f421c334efe631b0a706a Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 16:13:41 +0500
+Subject: [PATCH 16/73] ASoC: codecs: wcd-clsh-v2: never skip a disable request
+
+Callers such as wcd9335 pass the single output being switched. A stream
+that only used EAR enabled class-H with state EAR, and the matching
+disable was then skipped because the requested state equalled the
+current one. Buck and flyback stayed on in the EAR configuration and the
+headphone amplifier was silent until reboot.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ sound/soc/codecs/wcd-clsh-v2.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/codecs/wcd-clsh-v2.c b/sound/soc/codecs/wcd-clsh-v2.c
+index d96e23ec4..1ae1330fc 100644
+--- a/sound/soc/codecs/wcd-clsh-v2.c
++++ b/sound/soc/codecs/wcd-clsh-v2.c
+@@ -848,7 +848,12 @@ int wcd_clsh_ctrl_set_state(struct wcd_clsh_ctrl *ctrl,
+ {
+ 	struct snd_soc_component *comp = ctrl->comp;
+ 
+-	if (nstate == ctrl->state)
++	/*
++	 * Callers pass the single output being switched, not the cumulative
++	 * state, so only a repeated enable request may be skipped. Skipping a
++	 * disable left the buck and flyback on after an EAR-only stream.
++	 */
++	if (clsh_event == WCD_CLSH_EVENT_PRE_DAC && nstate == ctrl->state)
+ 		return 0;
+ 
+ 	if (!wcd_clsh_is_state_valid(nstate)) {
+@@ -862,7 +867,9 @@ int wcd_clsh_ctrl_set_state(struct wcd_clsh_ctrl *ctrl,
+ 		break;
+ 	case WCD_CLSH_EVENT_POST_PA:
+ 		_wcd_clsh_ctrl_set_state(ctrl, nstate, CLSH_REQ_DISABLE, mode);
+-		break;
++		ctrl->state = WCD_CLSH_STATE_IDLE;
++		ctrl->mode = mode;
++		return 0;
+ 	}
+ 
+ 	ctrl->state = nstate;
+-- 
+2.47.3
+

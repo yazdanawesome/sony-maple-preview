@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: CC0-1.0
+# Soft ISP tuning for the Xperia XZ Premium front camera (IMX258). Not calibrated:
+# the CCM is only a luma-preserving 1.4x saturation boost (Rec.709 weights), because the
+# uncalibrated default (no CCM) looks washed out. Black level comes from the imx258 sensor helper.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+  - Awb:
+  - Ccm:
+      ccms:
+        - ct: 6500
+          ccm: [  1.315, -0.286, -0.029,
+                 -0.085,  1.114, -0.029,
+                 -0.085, -0.286,  1.371 ]
+  - Adjust:
+  - Agc:
+...

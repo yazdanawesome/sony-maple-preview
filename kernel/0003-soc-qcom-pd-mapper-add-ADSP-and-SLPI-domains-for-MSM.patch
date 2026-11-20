@@ -1,0 +1,32 @@
+From d834582b3c1e00fee43fb51091765ae47438c537 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:02:56 +0500
+Subject: [PATCH 03/73] soc: qcom: pd-mapper: add ADSP and SLPI domains for
+ MSM8998
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ drivers/soc/qcom/qcom_pd_mapper.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/soc/qcom/qcom_pd_mapper.c b/drivers/soc/qcom/qcom_pd_mapper.c
+index 6384f2719..8433be41d 100644
+--- a/drivers/soc/qcom/qcom_pd_mapper.c
++++ b/drivers/soc/qcom/qcom_pd_mapper.c
+@@ -368,8 +368,12 @@ static const struct qcom_pdm_domain_data *msm8996_domains[] = {
+ };
+ 
+ static const struct qcom_pdm_domain_data *msm8998_domains[] = {
++	&adsp_audio_pd,
++	&adsp_root_pd,
+ 	&mpss_root_pd,
+ 	&mpss_wlan_pd,
++	&slpi_root_pd,
++	&slpi_sensor_pd,
+ 	NULL,
+ };
+ 
+-- 
+2.47.3
+

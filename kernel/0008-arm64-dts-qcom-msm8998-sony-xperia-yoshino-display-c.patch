@@ -1,0 +1,149 @@
+From 86faacd948e864dc9522e4105c2bcec993660ee9 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:02:57 +0500
+Subject: [PATCH 08/73] arm64: dts: qcom: msm8998-sony-xperia-yoshino: display,
+ codec clock at top level
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ .../dts/qcom/msm8998-sony-xperia-yoshino.dtsi | 95 ++++++++++++++++---
+ 1 file changed, 81 insertions(+), 14 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
+index 3650f2501..8252128c7 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
+@@ -18,15 +18,14 @@ / {
+ 	qcom,msm-id = <0x124 0x20000>, <0x124 0x20001>; /* 8998v2, v2.1 */
+ 	qcom,board-id = <8 0>;
+ 
+-	clocks {
+-		div1_mclk: divclk1 {
+-			compatible = "gpio-gate-clock";
+-			pinctrl-0 = <&div_clk1>;
+-			pinctrl-names = "default";
+-			clocks = <&rpmcc RPM_SMD_DIV_CLK1>;
+-			#clock-cells = <0>;
+-			enable-gpios = <&pm8998_gpios 13 GPIO_ACTIVE_HIGH>;
+-		};
++	/* Top level so that a platform device is created for it */
++	div1_mclk: divclk1 {
++		compatible = "gpio-gate-clock";
++		pinctrl-0 = <&div_clk1>;
++		pinctrl-names = "default";
++		clocks = <&rpmcc RPM_SMD_DIV_CLK1>;
++		#clock-cells = <0>;
++		enable-gpios = <&pm8998_gpios 13 GPIO_ACTIVE_HIGH>;
+ 	};
+ 
+ 	board_vbat: vbat-regulator {
+@@ -181,11 +180,12 @@ qseecom_region: memory@fe800000 {
+ 		ramoops@ffc00000 {
+ 			compatible = "ramoops";
+ 			reg = <0x0 0xffc00000 0x0 0x100000>;
+-			record-size = <0x10000>;
+-			console-size = <0x60000>;
+-			ftrace-size = <0x10000>;
+-			pmsg-size = <0x20000>;
+-			ecc-size = <16>;
++			/* Same layout as the downstream (LineageOS) kernel, so logs can be read from Android */
++			record-size = <0x1000>;
++			console-size = <0x40000>;
++			ftrace-size = <0x0>;
++			pmsg-size = <0x0>;
++			ecc-size = <0x0>;
+ 		};
+ 	};
+ 
+@@ -296,6 +296,56 @@ &lab {
+ 	regulator-soft-start;
+ };
+ 
++&mdss {
++	status = "okay";
++};
++
++&mdss_dsi0 {
++	vdd-supply = <&vreg_l1a_0p875>;
++	vdda-supply = <&vreg_l2a_1p2>;
++	status = "okay";
++
++	panel: panel@0 {
++		reg = <0>;
++
++		backlight = <&pmi8998_wled>;
++		disp-te-gpios = <&tlmm 10 GPIO_ACTIVE_HIGH>;
++		reset-gpios = <&tlmm 94 GPIO_ACTIVE_HIGH>;
++
++		avdd-supply = <&lab>;
++		avee-supply = <&ibb>;
++		vddio-supply = <&vreg_l14a_1p85>;
++		tavdd-supply = <&vreg_l28_3p0>;
++		tvddio-supply = <&touch_vddio_vreg>;
++
++		pinctrl-0 = <&disp_reset_n &mdp_vsync_p>;
++		pinctrl-names = "default";
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++
++				panel_in_0: endpoint {
++					remote-endpoint = <&mdss_dsi0_out>;
++				};
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	remote-endpoint = <&panel_in_0>;
++	data-lanes = <0 1 2 3>;
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&vreg_l1a_0p875>;
++	status = "okay";
++};
++
+ &pm8005_gpios {
+ 	gpio-line-names = "NC", /* GPIO_1 */
+ 			  "NC",
+@@ -447,6 +497,16 @@ led@5 {
+ 	};
+ };
+ 
++&pmi8998_wled {
++	default-brightness = <3000>;
++	qcom,switching-freq = <800>;
++	qcom,ovp-millivolt = <29600>;
++	qcom,current-boost-limit = <970>;
++	qcom,current-limit-microamp = <25000>;
++	qcom,enabled-strings = <0 1 2>;
++	status = "okay";
++};
++
+ &qusb2phy {
+ 	status = "okay";
+ 
+@@ -905,6 +965,13 @@ cc_dir_default: cc-dir-active-state {
+ 		drive-strength = <16>;
+ 	};
+ 
++	disp_reset_n: disp-reset-n-state {
++		pins = "gpio94";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
+ 	acc_cover_open: acc-cover-open-state {
+ 		pins = "gpio124";
+ 		function = "gpio";
+-- 
+2.47.3
+

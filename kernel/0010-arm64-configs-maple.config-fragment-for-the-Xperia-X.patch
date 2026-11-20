@@ -1,0 +1,61 @@
+From 8de6498ec279049d5a042f8149077e9ab5ca8b47 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:02:57 +0500
+Subject: [PATCH 10/73] arm64: configs: maple.config fragment for the Xperia XZ
+ Premium bring-up
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ arch/arm64/configs/maple.config | 39 +++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+ create mode 100644 arch/arm64/configs/maple.config
+
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+new file mode 100644
+index 000000000..2d95889f3
+--- /dev/null
++++ b/arch/arm64/configs/maple.config
+@@ -0,0 +1,39 @@
++# Sony Xperia XZ Premium (maple) bring-up additions
++CONFIG_USB_CONFIGFS_ECM=y
++CONFIG_USB_CONFIGFS_EEM=y
++CONFIG_POWER_RESET=y
++CONFIG_POWER_RESET_QCOM_PON=y
++CONFIG_REBOOT_MODE=y
++CONFIG_SYSCON_REBOOT_MODE=y
++CONFIG_PSTORE=y
++CONFIG_PSTORE_RAM=y
++CONFIG_PSTORE_CONSOLE=y
++CONFIG_PANIC_TIMEOUT=10
++CONFIG_DRM_SIMPLEDRM=y
++CONFIG_FRAMEBUFFER_CONSOLE=y
++CONFIG_IKCONFIG=y
++CONFIG_IKCONFIG_PROC=y
++# CONFIG_EFI_ZBOOT is not set
++CONFIG_RD_ZSTD=y
++CONFIG_SOFTLOCKUP_DETECTOR=y
++CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y
++CONFIG_DETECT_HUNG_TASK=y
++CONFIG_BOOTPARAM_HUNG_TASK_PANIC=y
++CONFIG_KEXEC=y
++CONFIG_KEXEC_FILE=y
++CONFIG_QCOM_SPMI_RRADC=y
++CONFIG_LEDS_QCOM_FLASH=y
++CONFIG_LEDS_CLASS_FLASH=y
++CONFIG_BATTERY_QCOM_FG=y
++CONFIG_SND_SOC_MSM8996=y
++CONFIG_SND_SOC_QDSP6=y
++CONFIG_SLIMBUS=y
++CONFIG_SLIM_QCOM_NGD_CTRL=y
++CONFIG_QCOM_PDR_HELPERS=y
++CONFIG_SOUND=y
++CONFIG_SND=y
++CONFIG_INPUT_GPIO_VIBRA=y
++CONFIG_VL53L0X_I2C=y
++CONFIG_INPUT_UINPUT=y
++CONFIG_SUSPEND=y
++CONFIG_PM_SLEEP=y
+-- 
+2.47.3
+

@@ -1,0 +1,354 @@
+From f49f352ac41b490f62c56af3b14eecbd276670d0 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 05:17:13 +0500
+Subject: [PATCH 33/73] arm64: dts: qcom: msm8998: add CCI; maple: camera
+ module probe (bring-up)
+
+Add the camera control interface (CCI) of msm8998 and, on Yoshino,
+describe the rear (CCI0, 0x10) and front (CCI1, 0x1a) camera modules
+with their supplies, MCLK and reset lines, bound to a small helper
+driver that powers a module up and reads the sensor model ID.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 7ef5e5ab70502738e0afae5ca78e977b5f1e0098)
+---
+ .../dts/qcom/msm8998-sony-xperia-yoshino.dtsi |  52 ++++++
+ arch/arm64/boot/dts/qcom/msm8998.dtsi         |  58 +++++++
+ arch/arm64/configs/maple.config               |   2 +
+ drivers/misc/Kconfig                          |   6 +
+ drivers/misc/Makefile                         |   1 +
+ drivers/misc/maple-camprobe.c                 | 150 ++++++++++++++++++
+ 6 files changed, 269 insertions(+)
+ create mode 100644 drivers/misc/maple-camprobe.c
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
+index 8252128c7..d906d4f83 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino.dtsi
+@@ -1033,3 +1033,55 @@ &usb3phy {
+ 	vdda-phy-supply = <&vreg_l1a_0p875>;
+ 	vdda-pll-supply = <&vreg_l2a_1p2>;
+ };
++
++&cci {
++	status = "okay";
++};
++
++&cci_i2c0 {
++	/* Main (rear) camera, IMX400, module SOI20BS2 */
++	camera@10 {
++		compatible = "sony,maple-camprobe";
++		reg = <0x10>;
++		vdig-supply = <&cam0_vdig_vreg>;
++		vio-supply = <&cam_vio_vreg>;
++		clocks = <&mmcc CAMSS_MCLK0_CLK>;
++		assigned-clocks = <&mmcc MCLK0_CLK_SRC>;
++		assigned-clock-rates = <24000000>;
++		reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_mclk0_default>;
++	};
++};
++
++&cci_i2c1 {
++	/* Front camera, module SOI13BS1/SEM13BS1 */
++	camera@1a {
++		compatible = "sony,maple-camprobe";
++		reg = <0x1a>;
++		vdig-supply = <&cam1_vdig_vreg>;
++		vio-supply = <&cam_vio_vreg>;
++		clocks = <&mmcc CAMSS_MCLK1_CLK>;
++		assigned-clocks = <&mmcc MCLK1_CLK_SRC>;
++		assigned-clock-rates = <24000000>;
++		reset-gpios = <&tlmm 28 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_mclk1_default>;
++	};
++};
++
++&tlmm {
++	cam_mclk0_default: cam-mclk0-default-state {
++		pins = "gpio13";
++		function = "cam_mclk";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_mclk1_default: cam-mclk1-default-state {
++		pins = "gpio14";
++		function = "cam_mclk";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/msm8998.dtsi b/arch/arm64/boot/dts/qcom/msm8998.dtsi
+index 1c36bbde1..ed254ebc4 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8998.dtsi
+@@ -1231,6 +1231,20 @@ blsp1_i2c4_sleep: blsp1-i2c4-sleep-state {
+ 				bias-pull-up;
+ 			};
+ 
++			cci0_default: cci0-default-state {
++				pins = "gpio17", "gpio18";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-disable;
++			};
++
++			cci1_default: cci1-default-state {
++				pins = "gpio19", "gpio20";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-disable;
++			};
++
+ 			blsp1_i2c5_default: blsp1-i2c5-default-state {
+ 				pins = "gpio87", "gpio88";
+ 				function = "blsp_i2c5";
+@@ -3175,6 +3189,50 @@ mdss_hdmi_phy: hdmi-phy@c9a0600 {
+ 			};
+ 		};
+ 
++		cci: cci@ca0c000 {
++			compatible = "qcom,msm8998-cci", "qcom,msm8996-cci";
++			#address-cells = <1>;
++			#size-cells = <0>;
++			reg = <0x0ca0c000 0x1000>;
++			interrupts = <GIC_SPI 295 IRQ_TYPE_EDGE_RISING>;
++			power-domains = <&mmcc CAMSS_TOP_GDSC>;
++			clocks = <&gcc GCC_MMSS_SYS_NOC_AXI_CLK>,
++				 <&mmcc MNOC_AHB_CLK>,
++				 <&mmcc BIMC_SMMU_AHB_CLK>,
++				 <&mmcc BIMC_SMMU_AXI_CLK>,
++				 <&mmcc CAMSS_AHB_CLK>,
++				 <&mmcc CAMSS_TOP_AHB_CLK>,
++				 <&mmcc CAMSS_CCI_AHB_CLK>,
++				 <&mmcc CAMSS_CCI_CLK>;
++			clock-names = "mmssnoc_axi",
++				      "mnoc_ahb",
++				      "smmu_ahb",
++				      "smmu_axi",
++				      "camss_ahb",
++				      "camss_top_ahb",
++				      "cci_ahb",
++				      "cci";
++			assigned-clocks = <&mmcc CAMSS_CCI_CLK>;
++			assigned-clock-rates = <37500000>;
++			pinctrl-names = "default";
++			pinctrl-0 = <&cci0_default &cci1_default>;
++			status = "disabled";
++
++			cci_i2c0: i2c-bus@0 {
++				reg = <0>;
++				clock-frequency = <400000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++
++			cci_i2c1: i2c-bus@1 {
++				reg = <1>;
++				clock-frequency = <400000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++		};
++
+ 		venus: video-codec@cc00000 {
+ 			compatible = "qcom,msm8998-venus";
+ 			reg = <0x0cc00000 0xff000>;
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index 6af90fd81..42bde6801 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -50,3 +50,5 @@ CONFIG_AUTOFS_FS=y
+ CONFIG_IIO_QCOM_SMGR=y
+ CONFIG_IIO_BUFFER=y
+ CONFIG_IIO_KFIFO_BUF=y
++CONFIG_I2C_QCOM_CCI=y
++CONFIG_SONY_MAPLE_CAMPROBE=y
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index b9c11f673..3a9959b29 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -50,6 +50,12 @@ config AD525X_DPOT_SPI
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called ad525x_dpot-spi.
+ 
++config SONY_MAPLE_CAMPROBE
++	tristate "Xperia XZ Premium camera module probe (bring-up helper)"
++	depends on I2C && OF && COMMON_CLK
++	help
++	  Powers a camera module up and reads its sensor model ID over CCI.
++
+ config DUMMY_IRQ
+ 	tristate "Dummy IRQ handler"
+ 	help
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index b32a2597d..b1aaf33a8 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -75,3 +75,4 @@ obj-$(CONFIG_MCHP_LAN966X_PCI)	+= lan966x-pci.o
+ obj-y				+= keba/
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
++obj-$(CONFIG_SONY_MAPLE_CAMPROBE)	+= maple-camprobe.o
+diff --git a/drivers/misc/maple-camprobe.c b/drivers/misc/maple-camprobe.c
+new file mode 100644
+index 000000000..426172b57
+--- /dev/null
++++ b/drivers/misc/maple-camprobe.c
+@@ -0,0 +1,150 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Bring-up helper for the Sony Xperia XZ Premium cameras: power a camera module
++ * up the way Sony's downstream driver does (supplies, 24 MHz MCLK, reset), read
++ * the SMIA/CCS model ID register 0x0016 over CCI and power it down again.
++ * It proves the CCI bus, clocks, supplies and reset lines before a real sensor
++ * driver exists. Re-read through /sys/bus/i2c/devices/<dev>/model_id.
++ */
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++
++static const char * const camprobe_supplies[] = { "vdig", "vio" };
++
++struct camprobe {
++	struct i2c_client *client;
++	struct regulator_bulk_data supplies[ARRAY_SIZE(camprobe_supplies)];
++	struct clk *mclk;
++	struct gpio_desc *reset;
++};
++
++static int camprobe_read16(struct i2c_client *c, u16 reg, u16 *val)
++{
++	u8 addr[2] = { reg >> 8, reg & 0xff };
++	u8 buf[2];
++	struct i2c_msg msgs[2] = {
++		{ .addr = c->addr, .flags = 0, .len = 2, .buf = addr },
++		{ .addr = c->addr, .flags = I2C_M_RD, .len = 2, .buf = buf },
++	};
++	int ret = i2c_transfer(c->adapter, msgs, 2);
++
++	if (ret != 2)
++		return ret < 0 ? ret : -EIO;
++	*val = (buf[0] << 8) | buf[1];
++	return 0;
++}
++
++static int camprobe_power(struct camprobe *cp, bool on)
++{
++	int ret;
++
++	if (!on) {
++		gpiod_set_value_cansleep(cp->reset, 1);
++		clk_disable_unprepare(cp->mclk);
++		regulator_bulk_disable(ARRAY_SIZE(cp->supplies), cp->supplies);
++		return 0;
++	}
++
++	dev_info(&cp->client->dev, "power up: supplies\n");
++	ret = regulator_bulk_enable(ARRAY_SIZE(cp->supplies), cp->supplies);
++	if (ret)
++		return ret;
++	usleep_range(1000, 2000);
++	dev_info(&cp->client->dev, "power up: mclk %lu Hz\n", clk_get_rate(cp->mclk));
++	ret = clk_prepare_enable(cp->mclk);
++	if (ret) {
++		regulator_bulk_disable(ARRAY_SIZE(cp->supplies), cp->supplies);
++		return ret;
++	}
++	usleep_range(1000, 2000);
++	dev_info(&cp->client->dev, "power up: reset release\n");
++	gpiod_set_value_cansleep(cp->reset, 0);
++	msleep(10);
++	return 0;
++}
++
++static int camprobe_read_id(struct camprobe *cp, u16 *id)
++{
++	int ret = camprobe_power(cp, true);
++
++	if (ret)
++		return ret;
++	dev_info(&cp->client->dev, "reading 0x0016\n");
++	ret = camprobe_read16(cp->client, 0x0016, id);
++	dev_info(&cp->client->dev, "read: %d id 0x%04x\n", ret, ret ? 0 : *id);
++	camprobe_power(cp, false);
++	return ret;
++}
++
++static ssize_t model_id_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct camprobe *cp = dev_get_drvdata(dev);
++	u16 id;
++	int ret = camprobe_read_id(cp, &id);
++
++	return ret ? ret : sysfs_emit(buf, "0x%04x\n", id);
++}
++static DEVICE_ATTR_RO(model_id);
++
++static int camprobe_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct camprobe *cp;
++	int i, ret;
++
++	cp = devm_kzalloc(dev, sizeof(*cp), GFP_KERNEL);
++	if (!cp)
++		return -ENOMEM;
++	cp->client = client;
++	i2c_set_clientdata(client, cp);
++
++	for (i = 0; i < ARRAY_SIZE(camprobe_supplies); i++)
++		cp->supplies[i].supply = camprobe_supplies[i];
++	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(cp->supplies), cp->supplies);
++	if (ret)
++		return dev_err_probe(dev, ret, "supplies\n");
++
++	cp->mclk = devm_clk_get(dev, NULL);
++	if (IS_ERR(cp->mclk))
++		return dev_err_probe(dev, PTR_ERR(cp->mclk), "mclk\n");
++	ret = clk_set_rate(cp->mclk, 24000000);
++	if (ret)
++		dev_warn(dev, "mclk rate: %d\n", ret);
++
++	cp->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(cp->reset))
++		return dev_err_probe(dev, PTR_ERR(cp->reset), "reset gpio\n");
++
++	dev_info(dev, "ready; read model_id to power the module up\n");
++
++	return device_create_file(dev, &dev_attr_model_id);
++}
++
++static void camprobe_remove(struct i2c_client *client)
++{
++	device_remove_file(&client->dev, &dev_attr_model_id);
++}
++
++static const struct of_device_id camprobe_of_match[] = {
++	{ .compatible = "sony,maple-camprobe" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, camprobe_of_match);
++
++static struct i2c_driver camprobe_driver = {
++	.driver = {
++		.name = "maple-camprobe",
++		.of_match_table = camprobe_of_match,
++	},
++	.probe = camprobe_probe,
++	.remove = camprobe_remove,
++};
++module_i2c_driver(camprobe_driver);
++
++MODULE_DESCRIPTION("Xperia XZ Premium camera module probe (bring-up helper)");
++MODULE_LICENSE("GPL");
+-- 
+2.47.3
+

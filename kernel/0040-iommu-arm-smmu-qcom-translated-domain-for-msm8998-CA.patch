@@ -1,0 +1,29 @@
+From bc53681b4cc1d76d2e2d9d8c9da1d25ee269a353 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 06:23:45 +0500
+Subject: [PATCH 40/73] iommu: arm-smmu-qcom: translated domain for msm8998
+ CAMSS
+
+(cherry picked from commit 544214274bc82f236101e0afadef8e29d0fb6752)
+---
+ drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
+index e559719be..cbaaff7ae 100644
+--- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
++++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
+@@ -557,6 +557,10 @@ static int qcom_smmu_def_domain_type(struct device *dev)
+ 	if (of_device_is_compatible(dev->of_node, "qcom,q6asm-dais"))
+ 		return IOMMU_DOMAIN_DMA;
+ 
++	/* CAMSS has a 32-bit DMA mask: without translation every buffer bounces */
++	if (of_device_is_compatible(dev->of_node, "qcom,msm8998-camss"))
++		return IOMMU_DOMAIN_DMA;
++
+ 	return match ? IOMMU_DOMAIN_IDENTITY : 0;
+ }
+ 
+-- 
+2.47.3
+

@@ -1,0 +1,33 @@
+From c1361dcdfc09047fbc87e083497f7753e68d4219 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 06:30:21 +0500
+Subject: [PATCH 41/73] media: qcom: camss: do not fail CSID2/3 power-up on
+ SoCs with an ISPIF
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 1858b2deaf3bcb31ec76eb72399899bc333f8167)
+---
+ drivers/media/platform/qcom/camss/camss.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
+index 95e1a8588..f7ffe2d1d 100644
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -3759,6 +3759,13 @@ static int vfe_parent_dev_ops_get(struct camss *camss, int id)
+ {
+ 	int ret = -EINVAL;
+ 
++	/*
++	 * With an ISPIF the CSIDs are not tied to a VFE of the same index, and
++	 * there can be more CSIDs than VFEs (CSID2/3 on MSM8996, SDM660, MSM8998).
++	 */
++	if (camss->res->ispif_res && id >= camss->res->vfe_num)
++		return 0;
++
+ 	if (id < camss->res->vfe_num) {
+ 		struct vfe_device *vfe = &camss->vfe[id];
+ 
+-- 
+2.47.3
+

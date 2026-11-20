@@ -1,0 +1,73 @@
+From 9c46b1ce9f89f0b26011dd1585aec703987cf84c Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Wed, 18 Nov 2026 19:27:03 +0500
+Subject: [PATCH 37/73] media: i2c: imx258: optional reset GPIO
+
+Hold the sensor in reset until its supplies and clock are up, then release it and wait
+10 ms before the first register access (needed by the Xperia XZ Premium front camera).
+---
+ drivers/media/i2c/imx258.c | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/i2c/imx258.c b/drivers/media/i2c/imx258.c
+index e50dcfd83..f07aded1f 100644
+--- a/drivers/media/i2c/imx258.c
++++ b/drivers/media/i2c/imx258.c
+@@ -3,6 +3,7 @@
+ 
+ #include <linux/acpi.h>
+ #include <linux/clk.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
+@@ -680,6 +681,7 @@ struct imx258 {
+ 	struct mutex mutex;
+ 
+ 	struct clk *clk;
++	struct gpio_desc *reset_gpio;
+ 	struct regulator_bulk_data supplies[IMX258_NUM_SUPPLIES];
+ };
+ 
+@@ -1116,9 +1118,16 @@ static int imx258_power_on(struct device *dev)
+ 	if (ret) {
+ 		dev_err(dev, "failed to enable clock\n");
+ 		regulator_bulk_disable(IMX258_NUM_SUPPLIES, imx258->supplies);
++		return ret;
+ 	}
+ 
+-	return ret;
++	if (imx258->reset_gpio) {
++		usleep_range(1000, 2000);
++		gpiod_set_value_cansleep(imx258->reset_gpio, 0);
++		usleep_range(10000, 11000);
++	}
++
++	return 0;
+ }
+ 
+ static int imx258_power_off(struct device *dev)
+@@ -1126,6 +1135,7 @@ static int imx258_power_off(struct device *dev)
+ 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
+ 	struct imx258 *imx258 = to_imx258(sd);
+ 
++	gpiod_set_value_cansleep(imx258->reset_gpio, 1);
+ 	clk_disable_unprepare(imx258->clk);
+ 	regulator_bulk_disable(IMX258_NUM_SUPPLIES, imx258->supplies);
+ 
+@@ -1375,6 +1385,12 @@ static int imx258_probe(struct i2c_client *client)
+ 		return dev_err_probe(imx258->dev, ret,
+ 				     "failed to get regulators\n");
+ 
++	imx258->reset_gpio = devm_gpiod_get_optional(imx258->dev, "reset",
++						     GPIOD_OUT_HIGH);
++	if (IS_ERR(imx258->reset_gpio))
++		return dev_err_probe(imx258->dev, PTR_ERR(imx258->reset_gpio),
++				     "failed to get reset gpio\n");
++
+ 	imx258->clk = devm_v4l2_sensor_clk_get_legacy(imx258->dev, NULL, false,
+ 						      0);
+ 	if (IS_ERR(imx258->clk))
+-- 
+2.47.3
+

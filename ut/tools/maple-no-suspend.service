@@ -1,0 +1,9 @@
+[Unit]
+Description=Block suspend during bring-up (keeps the USB network alive)
+After=dbus.service
+[Service]
+# repowerd suspends via /sys/power/state itself; logind inhibitors do not stop it
+ExecStart=/usr/local/bin/maple-no-suspend
+Restart=always
+[Install]
+WantedBy=multi-user.target

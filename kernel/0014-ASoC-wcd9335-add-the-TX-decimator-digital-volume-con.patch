@@ -1,0 +1,48 @@
+From 310214dc8253237e38eb638ba418be983d28a5dc Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 14:22:20 +0500
+Subject: [PATCH 14/73] ASoC: wcd9335: add the TX decimator digital volume
+ controls
+
+The capture path had no gain control at all; the digital microphones on
+the Xperia XZ Premium record some 45 dB below full scale without it.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ sound/soc/codecs/wcd9335.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/sound/soc/codecs/wcd9335.c b/sound/soc/codecs/wcd9335.c
+index 724ef9f69..22b8b017f 100644
+--- a/sound/soc/codecs/wcd9335.c
++++ b/sound/soc/codecs/wcd9335.c
+@@ -2258,6 +2258,25 @@ static int wcd9335_rx_hph_mode_put(struct snd_kcontrol *kc,
+ 
+ static const struct snd_kcontrol_new wcd9335_snd_controls[] = {
+ 	/* -84dB min - 40dB max */
++	/* TX decimator (capture) digital gain */
++	SOC_SINGLE_S8_TLV("DEC0 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 0,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC1 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 16,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC2 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 32,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC3 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 48,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC4 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 64,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC5 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 80,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC6 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 96,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC7 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 112,
++			-84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC8 Volume", WCD9335_CDC_TX0_TX_VOL_CTL + 128,
++			-84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX0 Digital Volume", WCD9335_CDC_RX0_RX_VOL_CTL,
+ 			-84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX1 Digital Volume", WCD9335_CDC_RX1_RX_VOL_CTL,
+-- 
+2.47.3
+

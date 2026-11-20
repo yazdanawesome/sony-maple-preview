@@ -1,0 +1,96 @@
+From 9ec604861393e216588aa339493ab560c9af3a7a Mon Sep 17 00:00:00 2001
+From: Jayden Milne <linux@jayd.ml>
+Date: Mon, 2 Nov 2026 15:13:53 -0700
+Subject: [PATCH 19/73] ASoC: codecs: wcd9335: Serialise micbias and MCLK
+ requests
+
+Both are only ever requested from DAPM today, under its lock. Headset
+detection will request them from its own work and interrupt threads, so
+give them a lock each.
+
+wcd-mbhc-v2 also expects a disable that matches nothing to be harmless,
+so stop the two micbias reference counts from going negative.
+
+Signed-off-by: Jayden Milne <linux@jayd.ml>
+Assisted-by: Claude:claude-opus-5-5
+---
+ sound/soc/codecs/wcd9335.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/codecs/wcd9335.c b/sound/soc/codecs/wcd9335.c
+index 22b8b017f..8de0aa2c3 100644
+--- a/sound/soc/codecs/wcd9335.c
++++ b/sound/soc/codecs/wcd9335.c
+@@ -325,6 +325,8 @@ struct wcd9335_codec {
+ 	int clk_rco_users;
+ 	int sido_ccl_cnt;
+ 	enum wcd_clock_type clk_type;
++	/* MBHC and DAPM both ask for MCLK and the bias behind it */
++	struct mutex sysclk_lock;
+ 
+ 	struct wcd_clsh_ctrl *clsh_ctrl;
+ 	u32 hph_mode;
+@@ -344,6 +346,7 @@ struct wcd9335_codec {
+ 	/*TX*/
+ 	int micb_ref[WCD9335_MAX_MICBIAS];
+ 	int pullup_ref[WCD9335_MAX_MICBIAS];
++	struct mutex micb_lock; /* micb_ref and pullup_ref */
+ 
+ 	int dmic_0_1_clk_cnt;
+ 	int dmic_2_3_clk_cnt;
+@@ -2556,6 +2559,8 @@ static int wcd9335_micbias_control(struct snd_soc_component *component,
+ 		return -EINVAL;
+ 	}
+ 
++	guard(mutex)(&wcd->micb_lock);
++
+ 	switch (req) {
+ 	case MICB_PULLUP_ENABLE:
+ 		wcd->pullup_ref[micb_index]++;
+@@ -2565,7 +2570,8 @@ static int wcd9335_micbias_control(struct snd_soc_component *component,
+ 							0xC0, 0x80);
+ 		break;
+ 	case MICB_PULLUP_DISABLE:
+-		wcd->pullup_ref[micb_index]--;
++		if (wcd->pullup_ref[micb_index] > 0)
++			wcd->pullup_ref[micb_index]--;
+ 		if ((wcd->pullup_ref[micb_index] == 0) &&
+ 		    (wcd->micb_ref[micb_index] == 0))
+ 			snd_soc_component_update_bits(component, micb_reg,
+@@ -2578,7 +2584,8 @@ static int wcd9335_micbias_control(struct snd_soc_component *component,
+ 							0xC0, 0x40);
+ 		break;
+ 	case MICB_DISABLE:
+-		wcd->micb_ref[micb_index]--;
++		if (wcd->micb_ref[micb_index] > 0)
++			wcd->micb_ref[micb_index]--;
+ 		if ((wcd->micb_ref[micb_index] == 0) &&
+ 		    (wcd->pullup_ref[micb_index] > 0))
+ 			snd_soc_component_update_bits(component, micb_reg,
+@@ -4266,6 +4273,8 @@ static int _wcd9335_codec_enable_mclk(struct snd_soc_component *component,
+ 	struct wcd9335_codec *wcd = dev_get_drvdata(component->dev);
+ 	int ret;
+ 
++	guard(mutex)(&wcd->sysclk_lock);
++
+ 	if (enable) {
+ 		ret = wcd9335_cdc_req_mclk_enable(wcd, true);
+ 		if (ret)
+@@ -5229,6 +5238,14 @@ static int wcd9335_slim_probe(struct slim_device *slim)
+ 		return	-ENOMEM;
+ 
+ 	wcd->dev = dev;
++	ret = devm_mutex_init(dev, &wcd->sysclk_lock);
++	if (ret)
++		return ret;
++
++	ret = devm_mutex_init(dev, &wcd->micb_lock);
++	if (ret)
++		return ret;
++
+ 	ret = wcd9335_parse_dt(wcd);
+ 	if (ret)
+ 		return ret;
+-- 
+2.47.3
+

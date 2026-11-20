@@ -1,0 +1,90 @@
+From 93974453cfcd37d47507408101864567c1751e83 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 14:34:24 +0500
+Subject: [PATCH 15/73] arm64: dts: qcom: msm8998-sony-xperia-yoshino-maple:
+ switch the top speaker between earpiece and amplifier
+
+EAR_EN selects what drives the top speaker: the codec earpiece output
+(high) or its WSA881x amplifier (low). It was hogged high, which left
+the top speaker silent in stereo playback. Model it as a simple
+amplifier on the EAR output so DAPM raises it only for earpiece use.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ .../msm8998-sony-xperia-yoshino-maple.dts     | 26 +++++++++++--------
+ arch/arm64/configs/maple.config               |  1 +
+ 2 files changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+index a54250a4f..a838449d0 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+@@ -366,9 +366,22 @@ &remoteproc_slpi {
+ };
+ 
+ / {
++	/*
++	 * The top speaker is shared: EAR_EN high connects it to the codec
++	 * earpiece output, low to its WSA881x amplifier.
++	 */
++	ear_switch: audio-switch {
++		compatible = "simple-audio-amplifier";
++		enable-gpios = <&pm8005_gpios 1 GPIO_ACTIVE_HIGH>;
++		sound-name-prefix = "Ear Switch";
++		pinctrl-names = "default";
++		pinctrl-0 = <&ear_en_default>;
++	};
++
+ 	sound {
+ 		compatible = "qcom,apq8096-sndcard";
+ 		model = "Xperia-XZ-Premium";
++		aux-devs = <&ear_switch>;
+ 		widgets = "Microphone", "Digital Mic0",
+ 			  "Microphone", "Digital Mic1",
+ 			  "Microphone", "Digital Mic2",
+@@ -389,6 +402,8 @@ sound {
+ 				"DMIC2", "MIC BIAS3",
+ 				"DMIC3", "MIC BIAS4",
+ 				"AMIC2", "MIC BIAS2",
++				"Ear Switch INL", "EAR",
++				"Ear Switch INR", "EAR",
+ 				"SpkrLeft IN", "SPK1 OUT",
+ 				"SpkrRight IN", "SPK2 OUT";
+ 
+@@ -544,23 +559,12 @@ &lpass_q6_smmu {
+ 
+ /* Earpiece amplifier enable */
+ &pm8005_gpios {
+-	pinctrl-names = "default";
+-	pinctrl-0 = <&ear_en_default>;
+-
+ 	/* 1.8 V push-pull, as the vendor kernel configures it */
+ 	ear_en_default: ear-en-default-state {
+ 		pins = "gpio1";
+ 		function = "normal";
+ 		power-source = <1>;
+ 		bias-disable;
+-		output-high;
+-	};
+-
+-	ear-en-hog {
+-		gpio-hog;
+-		gpios = <1 GPIO_ACTIVE_HIGH>;
+-		output-high;
+-		line-name = "EAR_EN";
+ 	};
+ };
+ 
+diff --git a/arch/arm64/configs/maple.config b/arch/arm64/configs/maple.config
+index 21e5828c1..6c300fbaf 100644
+--- a/arch/arm64/configs/maple.config
++++ b/arch/arm64/configs/maple.config
+@@ -40,3 +40,4 @@ CONFIG_PM_SLEEP=y
+ CONFIG_SND_SOC_WSA881X=y
+ CONFIG_SOUNDWIRE=y
+ CONFIG_SOUNDWIRE_QCOM=y
++CONFIG_SND_SOC_SIMPLE_AMPLIFIER=y
+-- 
+2.47.3
+

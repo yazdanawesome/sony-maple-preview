@@ -1,0 +1,22 @@
+#!/bin/busybox sh
+# Boot a second system from image files on the SD card's root partition.
+# Kernel cmdline: loopdir=<dir on mmcblk0p2 holding boot.img and root.img>
+B=/bin/busybox
+$B mkdir -p /dev /proc /sys /hostsd
+$B mount -t devtmpfs dev /dev
+$B mount -t proc proc /proc
+$B mount -t sysfs sys /sys
+dir=fresh-test
+for a in $($B cat /proc/cmdline); do
+	case "$a" in loopdir=*) dir=${a#loopdir=} ;; esac
+done
+i=0
+while [ ! -b /dev/mmcblk0p2 ] && [ $i -lt 150 ]; do $B sleep 0.2; i=$((i+1)); done
+$B mount -t ext4 /dev/mmcblk0p2 /hostsd
+$B losetup /dev/loop0 /hostsd/$dir/boot.img
+$B losetup /dev/loop1 /hostsd/$dir/root.img
+$B losetup > /loop-init.log 2>&1
+$B umount /sys
+$B umount /proc
+$B umount /dev
+exec /usr/share/maple/maple-init "$@"

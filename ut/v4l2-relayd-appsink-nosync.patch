@@ -1,0 +1,14 @@
+diff --git a/src/v4l2-relayd.c b/src/v4l2-relayd.c
+index 21bb0d5..ee88e28 100644
+--- a/src/v4l2-relayd.c
++++ b/src/v4l2-relayd.c
+@@ -224,6 +224,9 @@ backend_pipeline_create (const gchar *name,
+                 "caps", caps,
+                 "drop", TRUE,
+                 "max-buffers", 4,
++                /* maple: never pace by the clock; libcamera timestamps vs the output
++                 * pipeline's base time made the sink wait and the relay ran at ~7 fps */
++                "sync", FALSE,
+                 "emit-signals", TRUE,
+                 NULL);
+   g_signal_connect_object (appsink,

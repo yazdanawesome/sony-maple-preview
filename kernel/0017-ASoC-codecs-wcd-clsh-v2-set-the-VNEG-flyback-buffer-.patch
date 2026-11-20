@@ -1,0 +1,32 @@
+From 5c61a9eb0bf73ed294c9adcf1a015ee6f2c122af Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 16:28:31 +0500
+Subject: [PATCH 17/73] ASoC: codecs: wcd-clsh-v2: set the VNEG flyback buffer
+ current
+
+The VNEG field is bits 7:4 of RX_BIAS_FLYB_BUFF, so the unshifted 0x0A
+was masked to zero and the negative rail buffer ran with no bias
+current. Downstream writes 0xA0.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ sound/soc/codecs/wcd-clsh-v2.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sound/soc/codecs/wcd-clsh-v2.c b/sound/soc/codecs/wcd-clsh-v2.c
+index 1ae1330fc..1d16a5098 100644
+--- a/sound/soc/codecs/wcd-clsh-v2.c
++++ b/sound/soc/codecs/wcd-clsh-v2.c
+@@ -364,7 +364,7 @@ static void wcd_clsh_set_flyback_current(struct snd_soc_component *comp,
+ 	snd_soc_component_update_bits(comp, WCD9XXX_RX_BIAS_FLYB_BUFF,
+ 				WCD9XXX_RX_BIAS_FLYB_VPOS_5_UA_MASK, 0x0A);
+ 	snd_soc_component_update_bits(comp, WCD9XXX_RX_BIAS_FLYB_BUFF,
+-				WCD9XXX_RX_BIAS_FLYB_VNEG_5_UA_MASK, 0x0A);
++				WCD9XXX_RX_BIAS_FLYB_VNEG_5_UA_MASK, 0xA0);
+ 	/* Sleep needed to avoid click and pop as per HW requirement */
+ 	usleep_range(100, 110);
+ }
+-- 
+2.47.3
+

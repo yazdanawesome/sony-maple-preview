@@ -1,0 +1,44 @@
+From 527ecbf23f74405178f478e23aefba6956af28ea Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:02:56 +0500
+Subject: [PATCH 01/73] iommu: arm-smmu-qcom: translated domains for WCN3990
+ Wi-Fi and q6asm audio buffers
+
+Both devices are reached by hardware that only handles 32-bit bus addresses;
+with the passthrough default their buffers can land above 4 GiB.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
+index 32774e728..e559719be 100644
+--- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
++++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
+@@ -542,6 +542,21 @@ static int qcom_smmu_def_domain_type(struct device *dev)
+ 	const struct of_device_id *match =
+ 		of_match_device(qcom_smmu_client_of_match, dev);
+ 
++	/*
++	 * The WCN3990 copy engine does not work with a bypassed stream (no
++	 * CE interrupts, HTC control response never arrives), so give it a
++	 * translated domain even when the default is passthrough.
++	 */
++	if (of_device_is_compatible(dev->of_node, "qcom,wcn3990-wifi"))
++		return IOMMU_DOMAIN_DMA;
++
++	/*
++	 * The ADSP reaches the shared audio buffers through the LPASS SMMU
++	 * with a 32-bit address, so they need a translated domain as well.
++	 */
++	if (of_device_is_compatible(dev->of_node, "qcom,q6asm-dais"))
++		return IOMMU_DOMAIN_DMA;
++
+ 	return match ? IOMMU_DOMAIN_IDENTITY : 0;
+ }
+ 
+-- 
+2.47.3
+

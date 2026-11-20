@@ -1,0 +1,26 @@
+From 17ca4e1fdff45bc43e4523f57f5c8947e10fa5fa Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 19:31:58 +0500
+Subject: [PATCH 61/73] i2c: qcom-cci: 1 s transfer timeout (Rohm AF
+ controllers stretch SCL for >100 ms)
+
+---
+ drivers/i2c/busses/i2c-qcom-cci.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/i2c/busses/i2c-qcom-cci.c b/drivers/i2c/busses/i2c-qcom-cci.c
+index bb23a4a84..2c0555baf 100644
+--- a/drivers/i2c/busses/i2c-qcom-cci.c
++++ b/drivers/i2c/busses/i2c-qcom-cci.c
+@@ -67,7 +67,7 @@
+ #define CCI_IRQ_STATUS_0_I2C_M0_ERROR		0x18000ee6
+ #define CCI_IRQ_STATUS_0_I2C_M1_ERROR		0x60ee6000
+ 
+-#define CCI_TIMEOUT	(msecs_to_jiffies(100))
++#define CCI_TIMEOUT	(msecs_to_jiffies(1000))
+ #define NUM_MASTERS	2
+ #define NUM_QUEUES	2
+ 
+-- 
+2.47.3
+

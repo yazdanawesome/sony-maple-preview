@@ -1,0 +1,73 @@
+From 390021d218da7488a53e2dbc000e8f16ec6f5239 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Tue, 17 Nov 2026 09:07:14 +0500
+Subject: [PATCH 53/73] media: qcom: camss: never start or idle a VFE write
+ master on IOVA 0
+
+libcamera (simple pipeline) calls STREAMON before queueing its buffers,
+and a starving queue goes back to VFE_OUTPUT_IDLE, both of which left an
+enabled write master pointing at ping/pong address 0. On msm8998 a write
+to that unmapped IOVA stalled the whole SoC within seconds (phone froze
+hard twice under libcamera, never under v4l2-ctl).
+
+Require two queued buffers before streaming starts, and park address 0
+on the scratch page with a one-page limit.
+---
+ .../media/platform/qcom/camss/camss-vfe-4-8.c  | 18 ++++++++++++++++--
+ .../media/platform/qcom/camss/camss-video.c    |  2 ++
+ 2 files changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-vfe-4-8.c b/drivers/media/platform/qcom/camss/camss-vfe-4-8.c
+index 1968e8fd4..1bead1df7 100644
+--- a/drivers/media/platform/qcom/camss/camss-vfe-4-8.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe-4-8.c
+@@ -457,17 +457,31 @@ static void vfe_bus_reload_wm(struct vfe_device *vfe, u8 wm)
+ 
+ static void vfe_wm_set_ping_addr(struct vfe_device *vfe, u8 wm, u32 addr)
+ {
++	u32 limit = addr ? (addr + vfe->sizeimage) & 0xffffffe0 : 0;
++
++	/* Never leave an enabled write master on the unmapped IOVA 0 */
++	if (!addr && vfe->scratch) {
++		addr = lower_32_bits(vfe->scratch_iova);
++		limit = (addr + PAGE_SIZE) & 0xffffffe0;
++	}
+ 	writel_relaxed(addr,
+ 		       vfe->base + VFE_0_BUS_IMAGE_MASTER_n_WR_PING_ADDR(wm));
+-	writel_relaxed(addr ? (addr + vfe->sizeimage) & 0xffffffe0 : 0,
++	writel_relaxed(limit,
+ 		       vfe->base + VFE_0_BUS_IMAGE_MASTER_n_WR_PING_ADDR_LIMIT(wm));
+ }
+ 
+ static void vfe_wm_set_pong_addr(struct vfe_device *vfe, u8 wm, u32 addr)
+ {
++	u32 limit = addr ? (addr + vfe->sizeimage) & 0xffffffe0 : 0;
++
++	/* Never leave an enabled write master on the unmapped IOVA 0 */
++	if (!addr && vfe->scratch) {
++		addr = lower_32_bits(vfe->scratch_iova);
++		limit = (addr + PAGE_SIZE) & 0xffffffe0;
++	}
+ 	writel_relaxed(addr,
+ 		       vfe->base + VFE_0_BUS_IMAGE_MASTER_n_WR_PONG_ADDR(wm));
+-	writel_relaxed(addr ? (addr + vfe->sizeimage) & 0xffffffe0 : 0,
++	writel_relaxed(limit,
+ 		       vfe->base + VFE_0_BUS_IMAGE_MASTER_n_WR_PONG_ADDR_LIMIT(wm));
+ }
+ 
+diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
+index 831486e14..e19331d68 100644
+--- a/drivers/media/platform/qcom/camss/camss-video.c
++++ b/drivers/media/platform/qcom/camss/camss-video.c
+@@ -692,6 +692,8 @@ int msm_video_register(struct camss_video *video, struct v4l2_device *v4l2_dev,
+ 	q->io_modes = VB2_DMABUF | VB2_MMAP | VB2_READ;
+ 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+ 	q->buf_struct_size = sizeof(struct camss_buffer);
++	/* the VFE must not start with an empty queue (write master on IOVA 0) */
++	q->min_queued_buffers = 2;
+ 	q->dev = video->camss->dev;
+ 	q->lock = &video->q_lock;
+ 	ret = vb2_queue_init(q);
+-- 
+2.47.3
+

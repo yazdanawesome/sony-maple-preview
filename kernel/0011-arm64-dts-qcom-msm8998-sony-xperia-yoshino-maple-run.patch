@@ -1,0 +1,33 @@
+From 44b05c1ee242b07da510bf3940baff819f757a35 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:14:23 +0500
+Subject: [PATCH 11/73] arm64: dts: qcom: msm8998-sony-xperia-yoshino-maple:
+ run the codec MCLK for capture too
+
+Without it the codec has no master clock when only a capture stream is
+open and every input records zeros.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ .../arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+index 06dc3e139..2068f62a8 100644
+--- a/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
++++ b/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dts
+@@ -374,6 +374,10 @@ sound {
+ 			  "Microphone", "Digital Mic3",
+ 			  "Microphone", "Headset Mic";
+ 		audio-routing = "RX_BIAS", "MCLK",
++				"MIC BIAS1", "MCLK",
++				"MIC BIAS2", "MCLK",
++				"MIC BIAS3", "MCLK",
++				"MIC BIAS4", "MCLK",
+ 				"DMIC0", "Digital Mic0",
+ 				"DMIC1", "Digital Mic1",
+ 				"DMIC2", "Digital Mic2",
+-- 
+2.47.3
+

@@ -1,0 +1,48 @@
+From facd671a797d604c86bc68bfff07b972ac649246 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 12:02:57 +0500
+Subject: [PATCH 06/73] iio: proximity: vl53l0x: read the model ID after
+ powering the chip on
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ drivers/iio/proximity/vl53l0x-i2c.c | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/iio/proximity/vl53l0x-i2c.c b/drivers/iio/proximity/vl53l0x-i2c.c
+index ad3e46d47..6a9a6d770 100644
+--- a/drivers/iio/proximity/vl53l0x-i2c.c
++++ b/drivers/iio/proximity/vl53l0x-i2c.c
+@@ -326,13 +326,6 @@ static int vl53l0x_probe(struct i2c_client *client)
+ 				     I2C_FUNC_SMBUS_BYTE_DATA))
+ 		return -EOPNOTSUPP;
+ 
+-	ret = i2c_smbus_read_byte_data(data->client, VL_REG_IDENTIFICATION_MODEL_ID);
+-	if (ret < 0)
+-		return -EINVAL;
+-
+-	if (ret != VL53L0X_MODEL_ID_VAL)
+-		dev_info(&client->dev, "Unknown model id: 0x%x", ret);
+-
+ 	data->vdd_supply = devm_regulator_get(&client->dev, "vdd");
+ 	if (IS_ERR(data->vdd_supply))
+ 		return dev_err_probe(&client->dev, PTR_ERR(data->vdd_supply),
+@@ -352,6 +345,14 @@ static int vl53l0x_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
++	/* The chip only answers once its supply is on and reset is released */
++	ret = i2c_smbus_read_byte_data(data->client, VL_REG_IDENTIFICATION_MODEL_ID);
++	if (ret < 0)
++		return -EINVAL;
++
++	if (ret != VL53L0X_MODEL_ID_VAL)
++		dev_info(&client->dev, "Unknown model id: 0x%x", ret);
++
+ 	indio_dev->name = "vl53l0x";
+ 	indio_dev->info = &vl53l0x_info;
+ 	indio_dev->channels = vl53l0x_channels;
+-- 
+2.47.3
+

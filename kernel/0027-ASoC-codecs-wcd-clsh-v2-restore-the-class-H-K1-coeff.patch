@@ -1,0 +1,39 @@
+From ddbc3fdff917a62d8f2540039382114cfdf03aea Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Mon, 16 Nov 2026 18:18:09 +0500
+Subject: [PATCH 27/73] ASoC: codecs: wcd-clsh-v2: restore the class-H K1
+ coefficient for EAR
+
+The headphone states program K1 for a 16 ohm load (0x0c0) and nothing
+puts the reset value (0x100) back, so an earpiece stream after any
+headphone playback ran with the headphone coefficient. Under the vendor
+kernel the earpiece was audible with 0x100 and silent with 0x0c0.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ARq9JJGyUzRBuzURix8pZk
+---
+ sound/soc/codecs/wcd-clsh-v2.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/sound/soc/codecs/wcd-clsh-v2.c b/sound/soc/codecs/wcd-clsh-v2.c
+index 1d16a5098..941af33a0 100644
+--- a/sound/soc/codecs/wcd-clsh-v2.c
++++ b/sound/soc/codecs/wcd-clsh-v2.c
+@@ -752,6 +752,14 @@ static void wcd_clsh_state_ear(struct wcd_clsh_ctrl *ctrl, int req_state,
+ 
+ 	if (is_enable) {
+ 		wcd_enable_clsh_block(ctrl, true);
++		/*
++		 * The headphone states leave K1 at their 16 ohm value. Put
++		 * back the reset value (0x100) that the earpiece needs.
++		 */
++		snd_soc_component_update_bits(comp, WCD9XXX_A_CDC_CLSH_K1_MSB,
++				WCD9XXX_A_CDC_CLSH_K1_MSB_COEF_MASK, 0x01);
++		snd_soc_component_update_bits(comp, WCD9XXX_A_CDC_CLSH_K1_LSB,
++				WCD9XXX_A_CDC_CLSH_K1_LSB_COEF_MASK, 0x00);
+ 		snd_soc_component_update_bits(comp,
+ 					WCD9XXX_A_CDC_RX0_RX_PATH_CFG0,
+ 					WCD9XXX_A_CDC_RX_PATH_CLSH_EN_MASK,
+-- 
+2.47.3
+

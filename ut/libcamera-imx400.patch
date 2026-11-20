@@ -1,0 +1,46 @@
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 359040e..47aeeed 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -656,6 +656,18 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx471", CameraSensorHelperImx471)
+ 
++class CameraSensorHelperImx400 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx400()
++	{
++		/* 10-bit raw, black level 64 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx400", CameraSensorHelperImx400)
++
+ class CameraSensorHelperImx477 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index 20cfd0b..139f764 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -301,6 +301,18 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "imx400", {
++			.unitCellSize = { 1220, 1220 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++			},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "imx471", {
+ 			.unitCellSize = { 1400, 1400 },
+ 			.testPatternModes = {

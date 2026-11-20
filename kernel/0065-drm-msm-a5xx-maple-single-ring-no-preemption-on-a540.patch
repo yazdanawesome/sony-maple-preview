@@ -1,0 +1,32 @@
+From e6f6b13fff986a1978324664913f48f9113a8af7 Mon Sep 17 00:00:00 2001
+From: pmos-dev <pmos-dev@localhost>
+Date: Wed, 18 Nov 2026 10:31:34 +0500
+Subject: [PATCH 65/73] drm/msm/a5xx: maple: single ring (no preemption) on
+ a540
+
+---
+ drivers/gpu/drm/msm/adreno/a5xx_gpu.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+index 4e9cf2c17..04425318a 100644
+--- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+@@ -1842,7 +1842,13 @@ struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
+ 
+ 	nr_rings = 4;
+ 
+-	if (config->info->revn == 510)
++	/*
++	 * maple (a540): with ring preemption and per-process pagetables the CP kept
++	 * faulting ("CP opcode error", TRANSLATION faults reading IBs, hundreds of
++	 * hangcheck recoveries) as soon as several processes used the GPU (Lomiri +
++	 * camera app + libcamera GPU ISP). Run a single ring, no preemption.
++	 */
++	if (config->info->revn == 510 || config->info->revn == 540)
+ 		nr_rings = 1;
+ 
+ 	ret = adreno_gpu_init(dev, pdev, adreno_gpu, &funcs, nr_rings);
+-- 
+2.47.3
+
