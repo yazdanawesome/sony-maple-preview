@@ -1,0 +1,98 @@
+
+name: Raven Maple Kernel Validation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "kernel/**"
+      - ".github/workflows/raven-maple-kernel.yml"
+  pull_request:
+    paths:
+      - "kernel/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raven-maple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Apply 73 patches and build ARM64 kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Raven repository
+        uses: actions/checkout@v4
+        with:
+          path: raven
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential device-tree-compiler \
+            flex gcc-aarch64-linux-gnu git libelf-dev \
+            libssl-dev make pahole pkg-config python3
+
+      - name: Clone exact kernel base
+        run: |
+          git clone https://github.com/msm8998-mainline/linux.git linux
+          git -C linux fetch origin \
+            4e0c53280d9757b3872d3823b9f94066669aa388
+          git -C linux checkout --detach \
+            4e0c53280d9757b3872d3823b9f94066669aa388
+
+      - name: Apply patch series
+        run: |
+          set -euo pipefail
+          count=$(find raven/kernel -maxdepth 1 -type f -name '*.patch' | wc -l)
+          echo "Patch count: $count"
+          test "$count" -eq 73
+          git -C linux switch -c raven-maple-validation
+          git -C linux am "$GITHUB_WORKSPACE"/raven/kernel/*.patch
+
+      - name: Check patch integrity
+        run: |
+          set -euo pipefail
+          git -C linux diff --check
+          git -C linux log --oneline --reverse \
+            4e0c53280d9757b3872d3823b9f94066669aa388..HEAD
+
+      - name: Configure kernel
+        run: |
+          make -C linux ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- msm8998_defconfig
+
+      - name: Build kernel and Maple DTB
+        run: |
+          make -C linux -j2 ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
+
+      - name: Save build artifacts
+        if: always()
+        run: |
+          mkdir -p report
+          echo "Repository commit: $GITHUB_SHA" > report/build-info.txt
+          echo "Base commit: 4e0c53280d9757b3872d3823b9f94066669aa388" >> report/build-info.txt
+          aarch64-linux-gnu-gcc --version | head -1 >> report/build-info.txt
+          if [ -f linux/arch/arm64/boot/Image ]; then
+            cp linux/arch/arm64/boot/Image report/
+            sha256sum report/Image > report/SHA256SUMS
+          fi
+          if [ -f linux/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dtb ]; then
+            cp linux/arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dtb report/
+            sha256sum report/*.dtb >> report/SHA256SUMS
+          fi
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raven-maple-validation
+          path: report/
+          if-no-files-found: warn
