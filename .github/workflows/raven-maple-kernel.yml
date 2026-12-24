@@ -52,7 +52,11 @@ jobs:
           count=$(find raven/kernel -maxdepth 1 -type f -name '*.patch' | wc -l)
           echo "Patch count: $count"
           test "$count" -eq 73
+
           git -C linux switch -c raven-maple-validation
+          git -C linux config user.name "Raven Kernel Builder"
+          git -C linux config user.email "raven-kernel-builder@localhost"
+
           git -C linux am "$GITHUB_WORKSPACE"/raven/kernel/*.patch
 
       - name: Check patch integrity
