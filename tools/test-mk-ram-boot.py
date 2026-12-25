@@ -25,12 +25,15 @@ class RamBoot(unittest.TestCase):
         dtb = bytes.fromhex("d00dfeed") + b"a fake DTB"
         script = b"#!/bin/busybox sh\nexit 0\n"
         template = bytes(header) + bytes(page) + ramdisk
-        new = mkboot.pack(template, kernel, dtb, script, "maple_test")
+        new = mkboot.pack(template, kernel, dtb, script, "maple_test", "/dev/mmcblk0p2")
         ks, ka, rs, ra, _, _, ta, ps, v = struct.unpack_from("<9I", new, 8)
         self.assertEqual((ka, ra, ta, ps, v), (0x8000, 0x1000000, 0xF00000, page, 0))
         self.assertNotIn(b"legacy", new)
         self.assertIn(b"loopdir=maple_test", new[:page])
         self.assertIn(b"rdinit=/loop-init", new[:page])
+        self.assertIn(b"sdpart=/dev/mmcblk0p2", new[:page])
+        with self.assertRaisesRegex(ValueError, "sdpart"):
+            mkboot.pack(template, kernel, dtb, script, "ut", "/dev/sda2")
         self.assertEqual(new[page+ks-len(dtb):page+ks], dtb)
         self.assertEqual(gzip.decompress(new[page:page+ks-len(dtb)]), kernel)
         disk = new[2*page:2*page+rs]
@@ -42,9 +45,9 @@ class RamBoot(unittest.TestCase):
         self.assertIn(script, disk)
         self.assertIn(b"TRAILER!!!\0", disk)
         with self.assertRaisesRegex(ValueError, "directory"):
-            mkboot.pack(template, kernel, dtb, script, "../ut")
+            mkboot.pack(template, kernel, dtb, script, "../ut", "/dev/mmcblk0p2")
         with self.assertRaisesRegex(ValueError, "truncated"):
-            mkboot.pack(template[:-1], kernel, dtb, script, "ut")
+            mkboot.pack(template[:-1], kernel, dtb, script, "ut", "/dev/mmcblk0p2")
 
 
 if __name__ == "__main__":

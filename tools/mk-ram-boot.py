@@ -2,6 +2,7 @@
 """Build a Maple Android-v0 RAM-boot image from your own pmOS boot template."""
 import argparse
 import gzip
+import importlib.util
 from pathlib import Path
 import re
 import struct
@@ -18,7 +19,9 @@ def align(data, size):
     return data + bytes(-len(data) % size)
 
 
-def pack(template, kernel, dtb, init, loopdir):
+def pack(template, kernel, dtb, init, loopdir, sdpart):
+    if not re.fullmatch(r"/dev/mmcblk[0-9]{1,3}p[1-9][0-9]{0,2}", sdpart):
+        raise ValueError("sdpart must explicitly name a microSD partition")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", loopdir):
         raise ValueError("loopdir must be a single safe directory name")
     if len(template) < 1632 or template[:8] != b"ANDROID!":
@@ -42,10 +45,12 @@ def pack(template, kernel, dtb, init, loopdir):
     ramdisk = align(template[start:end], 4) + extra
     cmdline = (
         f"clk_ignore_unused loglevel=4 panic=5 rdinit=/loop-init "
-        f"pmos_root=/dev/loop1 pmos_boot=/dev/loop0 pmos_rootfsopts=defaults loopdir={loopdir} "
+        f"pmos_root=/dev/loop1 pmos_boot=/dev/loop0 pmos_rootfsopts=defaults loopdir={loopdir} sdpart={sdpart} "
         "security=apparmor v4l2loopback.devices=2 v4l2loopback.video_nr=50,51 "
         "v4l2loopback.exclusive_caps=1,1 v4l2loopback.card_label=Camera,Front-Camera"
     ).encode()
+    if len(cmdline) >= 512:
+        raise ValueError("kernel cmdline exceeds Android v0 primary command-line field")
     # Preserve addressing only. No template command line, board name or image ID.
     header = bytearray(page)
     header[:44] = template[:44]
@@ -62,13 +67,22 @@ def main():
     parser.add_argument("--loop-init", type=Path,
                         default=Path(__file__).resolve().parents[1] / "ut/loop-init")
     parser.add_argument("--loopdir", default="ut")
+    parser.add_argument("--sdpart", required=True, help="Verified SD partition, no default")
     args = parser.parse_args()
     try:
-        image = pack(args.template.read_bytes(), args.kernel.read_bytes(), args.dtb.read_bytes(),
-                     args.loop_init.read_bytes(), args.loopdir)
+        dtb = args.dtb.read_bytes()
+        spec = importlib.util.spec_from_file_location("maple_gate", Path(__file__).with_name("check-maple-dtb.py"))
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        verdict = gate.audit(dtb)
+        if verdict["static_policy"] != "PASS":
+            raise ValueError("DTB blocked: " + "; ".join(verdict["errors"]))
+        image = pack(args.template.read_bytes(), args.kernel.read_bytes(), dtb,
+                     args.loop_init.read_bytes(), args.loopdir, args.sdpart)
         with args.output.open("xb") as out:
             out.write(image)
-    except (OSError, ValueError) as exc:
+        print("Experimental image packaged; physical-device boot NOT APPROVED.")
+    except (OSError, ValueError, UnicodeError, struct.error) as exc:
         parser.exit(1, f"mk-ram-boot: {exc}\n")
 
 

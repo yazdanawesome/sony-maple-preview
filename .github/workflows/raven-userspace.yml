@@ -1,0 +1,45 @@
+name: Raven userspace host and virtual validation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "raven-os/**"
+      - ".github/workflows/raven-userspace.yml"
+  pull_request:
+    paths:
+      - "raven-os/**"
+      - ".github/workflows/raven-userspace.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C raven-os clean test
+  virtual-x86:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install disposable VM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev busybox-static qemu-system-x86 linux-image-virtual
+      - name: Boot Raven userspace in QEMU TCG
+        run: |
+          set -euo pipefail
+          kernel=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -type f | sort -V | tail -n 1)
+          test -n "$kernel"
+          sudo install -m 0644 "$kernel" "$RUNNER_TEMP/raven-test-kernel"
+          bash raven-os/virtual/smoke-qemu.sh "$RUNNER_TEMP/raven-test-kernel" /usr/bin/busybox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raven-virtual-console
+          path: raven-os/virtual/out/smoke/console.log
+          if-no-files-found: warn

@@ -1,0 +1,25 @@
+#!/bin/sh
+[ "$$" = 1 ] || { echo 'Guest PID1 only' >&2; exit 2; }
+mount -t proc proc /proc || exec /bin/sh
+mount -t sysfs sysfs /sys || exec /bin/sh
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /run /tmp
+mount -t tmpfs tmpfs /run 2>/dev/null || true
+printf '\n=== RAVEN OS VIRTUAL 0.3 ===\n'
+printf 'Kernel booted. Starting Raven userspace.\n'
+if [ ! -x /usr/sbin/raven-supervisor ]; then
+    echo 'ERROR: raven-supervisor missing'
+    exec /bin/sh
+fi
+/usr/sbin/raven-supervisor /etc/raven/services.conf &
+child=$!
+trap 'kill -TERM "$child" 2>/dev/null || true; wait "$child"; poweroff -f' TERM INT
+case " $(cat /proc/cmdline) " in
+    *" raven.smoketest=1 "*) (sleep 3; kill -TERM "$child" 2>/dev/null || true) & ;;
+esac
+wait "$child"
+status=$?
+printf 'Supervisor exited with status %s\n' "$status"
+# This file is used ONLY inside the virtual guest's initramfs.
+poweroff -f
+exec /bin/sh

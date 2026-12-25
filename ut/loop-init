@@ -1,22 +1,81 @@
 #!/bin/busybox sh
-# Boot a second system from image files on the SD card's root partition.
-# Kernel cmdline: loopdir=<dir on mmcblk0p2 holding boot.img and root.img>
+# Experimental Maple SD loop boot; never selects an implicit block device.
+# Requires explicit sdpart=/dev/mmcblkNpM and loopdir=NAME.
+set -f
 B=/bin/busybox
-$B mkdir -p /dev /proc /sys /hostsd
-$B mount -t devtmpfs dev /dev
-$B mount -t proc proc /proc
-$B mount -t sysfs sys /sys
-dir=fresh-test
-for a in $($B cat /proc/cmdline); do
-	case "$a" in loopdir=*) dir=${a#loopdir=} ;; esac
-done
+parse_args() {
+    part= dir= disk= seen_part=0 seen_dir=0
+    for arg in $1; do
+        case "$arg" in
+            sdpart=*) [ "$seen_part" = 0 ] || return 1; seen_part=1; part=${arg#sdpart=} ;;
+            loopdir=*) [ "$seen_dir" = 0 ] || return 1; seen_dir=1; dir=${arg#loopdir=} ;;
+        esac
+    done
+    case "$part" in /dev/mmcblk*p*) ;; *) return 1 ;; esac
+    tail=${part#/dev/mmcblk}
+    d=${tail%%p*}; p=${tail#*p}
+    case "$d" in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#d}" -le 3 ] && [ "${#p}" -le 3 ] || return 1
+    case "$p" in ''|0*|*[!0-9]*) return 1 ;; esac
+    case "$dir" in ''|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+    [ "${#dir}" -le 48 ] || return 1
+    disk=mmcblk$d
+}
+# Pure argument-parser mode, for host tests only.
+if [ "${1:-}" = --validate-args ]; then
+    [ "$#" -eq 2 ] || exit 2
+    parse_args "$2" || exit 2
+    printf '%s %s %s\n' "$part" "$disk" "$dir"
+    exit 0
+fi
+sd_mounted=0
+loop0=0
+loop1=0
+fail() {
+    printf 'RAVEN LOOP-INIT BLOCK: %s\n' "$*" >&2
+    printf 'RAVEN LOOP-INIT BLOCK: %s\n' "$*" >> /loop-init.log
+    [ "$loop1" = 0 ] || "$B" losetup -d /dev/loop1
+    [ "$loop0" = 0 ] || "$B" losetup -d /dev/loop0
+    [ "$sd_mounted" = 0 ] || "$B" umount /hostsd
+    # Stay stopped with console evidence; user may power-cycle. No shell opens.
+    while :; do "$B" sleep 10; done
+}
+"$B" mkdir -p /dev /proc /sys /hostsd || fail "mkdir"
+"$B" mount -t devtmpfs dev /dev || fail "devtmpfs"
+"$B" mount -t proc proc /proc || fail "proc"
+"$B" mount -t sysfs sys /sys || fail "sysfs"
+cmdline=$("$B" cat /proc/cmdline) || fail "read cmdline"
+parse_args "$cmdline" || fail "explicit SD partition and safe loopdir required"
+[ -x /usr/share/maple/maple-init ] || fail "Maple init missing"
 i=0
-while [ ! -b /dev/mmcblk0p2 ] && [ $i -lt 150 ]; do $B sleep 0.2; i=$((i+1)); done
-$B mount -t ext4 /dev/mmcblk0p2 /hostsd
-$B losetup /dev/loop0 /hostsd/$dir/boot.img
-$B losetup /dev/loop1 /hostsd/$dir/root.img
-$B losetup > /loop-init.log 2>&1
-$B umount /sys
-$B umount /proc
-$B umount /dev
+while [ ! -b "$part" ] && [ "$i" -lt 150 ]; do
+    "$B" sleep 0.2
+    i=$((i+1))
+done
+[ -b "$part" ] || fail "selected SD partition not found"
+media=$("$B" cat "/sys/class/block/$disk/device/type") || fail "cannot identify media"
+[ "$media" = SD ] || fail "selected device is not an SD card"
+[ -r "/sys/class/block/${part##*/}/partition" ] || fail "not a partition"
+[ -b /dev/loop0 ] && [ -b /dev/loop1 ] || fail "loop devices missing"
+# Explicitly selected, verified SD card only; assumes backed-up test media.
+"$B" mount -t ext4 -o rw,nosuid,nodev "$part" /hostsd || fail "SD mount"
+sd_mounted=1
+base=/hostsd/$dir
+[ -d "$base" ] && [ ! -L "$base" ] || fail "invalid image directory"
+for image in boot.img root.img; do
+    f=$base/$image
+    [ -f "$f" ] && [ -s "$f" ] && [ ! -L "$f" ] || fail "missing or unsafe $image"
+done
+if "$B" losetup /dev/loop0 >/dev/null 2>&1 || "$B" losetup /dev/loop1 >/dev/null 2>&1; then
+    fail "loop device already attached"
+fi
+"$B" losetup /dev/loop0 "$base/boot.img" || fail "attach boot image"
+loop0=1
+"$B" losetup /dev/loop1 "$base/root.img" || fail "attach root image"
+loop1=1
+"$B" losetup > /loop-init.log 2>&1 || fail "loop status"
+# Keep the original template's handoff sequence; real-device validation pending.
+"$B" umount /sys || fail "umount sys"
+"$B" umount /proc || fail "umount proc"
+"$B" umount /dev || fail "umount dev"
 exec /usr/share/maple/maple-init "$@"
