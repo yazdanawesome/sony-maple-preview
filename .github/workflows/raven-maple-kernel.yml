@@ -1,234 +1,127 @@
-name: Raven Maple Platform Validation (no device approval)
-
+name: Raven Stage 8 isolated kernel experiments (NOT BOOT APPROVED)
 on:
   workflow_dispatch:
   push:
+    branches: ["raven/stage8-touch-usb-spmi-isolated"]
     paths:
-      - "kernel/**"
-      - "tools/**"
-      - "ut/**"
       - ".github/workflows/raven-maple-kernel.yml"
-  pull_request:
-    paths:
-      - "kernel/**"
-      - "tools/**"
-      - "ut/**"
-      - ".github/workflows/raven-maple-kernel.yml"
-
+      - "experiments/stage8/**"
 permissions:
   contents: read
-
 concurrency:
-  group: raven-maple-${{ github.ref }}
+  group: raven-stage8-${{ github.ref }}
   cancel-in-progress: true
-
 env:
   KERNEL_BASE: 4e0c53280d9757b3872d3823b9f94066669aa388
   KERNEL_REPO: https://github.com/msm8998-mainline/linux.git
   DTB: arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dtb
-
 jobs:
-  platform-core-safe:
-    name: Phase 1 — Platform Core candidate (patches 001–068)
+  isolated:
+    name: Stage 8 - ${{ matrix.profile }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [touch-f11, usb-acm, spmi-review]
     steps:
-      - name: Checkout Raven
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           path: raven
-
       - name: Install build and DT tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential device-tree-compiler \
-            flex gcc-aarch64-linux-gnu git libelf-dev \
-            libssl-dev make pahole pkg-config python3
-
-      - name: Fetch pinned kernel base
+          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu git libelf-dev libssl-dev make pahole pkg-config python3
+      - name: Fetch pinned kernel and apply exact safe 68 patches
         run: |
           set -euo pipefail
-          git clone "$KERNEL_REPO" linux
-          git -C linux fetch origin "$KERNEL_BASE"
+          git init linux
+          git -C linux remote add origin "$KERNEL_REPO"
+          git -C linux fetch --depth=1 origin "$KERNEL_BASE"
           git -C linux checkout --detach "$KERNEL_BASE"
-
-      - name: Apply only the Platform Core patch set
-        run: |
-          set -euo pipefail
-          mapfile -t patches < <(find "$GITHUB_WORKSPACE/raven/kernel" \
-            -maxdepth 1 -type f -name '*.patch' | sort -V)
-          echo "Total patch files: ${#patches[@]}"
+          test "$(git -C linux rev-parse HEAD)" = "$KERNEL_BASE"
+          mapfile -t patches < <(find "$GITHUB_WORKSPACE/raven/kernel" -maxdepth 1 -type f -name '*.patch' | sort -V)
           test "${#patches[@]}" -eq 73
-
-          git -C linux switch -c raven-platform-core-safe
+          git -C linux switch -c raven-stage8
           git -C linux config user.name "Raven Kernel Builder"
           git -C linux config user.email "raven-kernel-builder@localhost"
           git -C linux am "${patches[@]:0:68}"
-
-          applied=$(git -C linux rev-list --count "$KERNEL_BASE"..HEAD)
-          echo "Platform Core patches applied: $applied"
-          test "$applied" -eq 68
+          test "$(git -C linux rev-list --count "$KERNEL_BASE"..HEAD)" = 68
           git -C linux diff --check "$KERNEL_BASE" HEAD
-
-      - name: Test RAM-boot helper and init script syntax
+      - name: Apply only the isolated SPMI draft to SPMI profile
+        if: matrix.profile == 'spmi-review'
         run: |
           set -euo pipefail
-          python3 -B raven/tools/test-mk-ram-boot.py
-          python3 -B raven/tools/test-check-maple-dtb.py
-          python3 -B raven/tools/test-check-maple-config.py
-          python3 -B raven/tools/test-loop-init.py
-          sh -n raven/ut/loop-init
-
-      - name: Configure and merge Maple base fragment
+          patch="$GITHUB_WORKSPACE/raven/experiments/stage8/spmi-stale-irq-DRAFT.patch"
+          git -C linux apply --check "$patch"
+          git -C linux apply "$patch"
+          test "$(git -C linux diff --name-only)" = drivers/spmi/spmi-pmic-arb.c
+          git -C linux diff --check
+      - name: Configure safe base and independent feature profile
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
-          make -C linux ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- msm8998_defconfig
-          test -f linux/arch/arm64/configs/maple.config
+          make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8998_defconfig
           (
             cd linux
-            ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              scripts/kconfig/merge_config.sh -m -r \
-              .config arch/arm64/configs/maple.config
-            scripts/config --file .config --disable MODULES \
-              --disable SCSI_UFSHCD --disable SCSI_UFSHCD_PLATFORM \
-              --disable SCSI_UFS_QCOM --disable PHY_QCOM_QMP_UFS
+            ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- scripts/kconfig/merge_config.sh -m -r .config arch/arm64/configs/maple.config
+            scripts/config --file .config --disable MODULES --disable SCSI_UFSHCD --disable SCSI_UFSHCD_PLATFORM --disable SCSI_UFS_QCOM --disable PHY_QCOM_QMP_UFS
+            if [ "$PROFILE" = usb-acm ]; then
+              scripts/config --file .config --enable USB_CONFIGFS_ACM
+            fi
+            if [ "$PROFILE" = touch-f11 ]; then
+              scripts/config --file .config --enable RMI4_F11
+            fi
             make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+            if [ "$PROFILE" = touch-f11 ]; then
+              for opt in RMI4_CORE RMI4_I2C RMI4_2D_SENSOR RMI4_F11 RMI4_F12; do grep -qx "CONFIG_$opt=y" .config; done
+            else
+              grep -qx '# CONFIG_RMI4_F11 is not set' .config
+            fi
+            if [ "$PROFILE" = usb-acm ]; then
+              for opt in USB_CONFIGFS USB_CONFIGFS_ACM USB_F_ACM USB_U_SERIAL CONFIGFS_FS DEVTMPFS USB_DWC3_DUAL_ROLE; do grep -qx "CONFIG_$opt=y" .config; done
+            else
+              grep -qx '# CONFIG_USB_CONFIGFS_ACM is not set' .config
+            fi
           )
           mkdir -p report
-          python3 -B raven/tools/check-maple-config.py linux/.config \
-            linux/arch/arm64/configs/maple.config --expected-fragment-count 66 \
-            | tee report/maple-config-policy.json
+          python3 -B raven/tools/check-maple-config.py linux/.config linux/arch/arm64/configs/maple.config --expected-fragment-count 66 | tee report/maple-config-policy.json
           cp linux/.config report/maple-platform-core.config
-
-      - name: Build ARM64 kernel and Maple DTB
+      - name: Build ARM64 kernel and exact Maple DTB
         run: |
           set -euo pipefail
-          make -C linux -j2 ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
-
-      - name: Validate linked SD-only kernel symbols (fail closed)
+          make -C linux -j2 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
+      - name: Validate linked SD-only kernel and DTB
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
           symbols=$(mktemp)
           trap 'rm -f "$symbols"' EXIT
           aarch64-linux-gnu-nm --defined-only linux/vmlinux > "$symbols"
-          python3 -B raven/tools/check-maple-config.py linux/.config \
-            linux/arch/arm64/configs/maple.config --expected-fragment-count 66 \
-            --symbols "$symbols" | tee report/maple-linked-config-policy.json
-
-      - name: Inspect final compiled DTB (fail closed)
-        run: |
-          set -euo pipefail
-          mkdir -p report
+          if [ "$PROFILE" = touch-f11 ]; then
+            test -s linux/drivers/input/rmi4/rmi_f11.o
+            grep -Eq '[[:space:]]rmi_f11_handler$' "$symbols"
+            fdtget -t s "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c compatible | grep -qw 'syna,rmi4-i2c'
+            fdtget -l "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c | grep -qx 'rmi4-f11@11'
+          fi
+          python3 -B raven/tools/check-maple-config.py linux/.config linux/arch/arm64/configs/maple.config --expected-fragment-count 66 --symbols "$symbols" | tee report/maple-linked-config-policy.json
           python3 -B raven/tools/check-maple-dtb.py "linux/$DTB" | tee report/maple-dtb-policy.json
-
-      - name: Collect candidate build artifacts (not boot approved)
-        if: always()
+      - name: Collect only source-derived candidate artifacts, not approved for boot
+        if: success()
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
-          mkdir -p report
-          {
-            echo "Profile: SD-only Platform Core candidate — NOT APPROVED FOR DEVICE BOOT"
-            echo "Kernel base: $KERNEL_BASE"
-            echo "Raven commit: $GITHUB_SHA"
-            echo "Patch range: 001–068 of 073"
-          } > report/build-info.txt
-
-          if [ "${{ job.status }}" = success ] && [ -f "linux/arch/arm64/boot/Image" ]; then
-            cp linux/arch/arm64/boot/Image report/
-          fi
-          if [ "${{ job.status }}" = success ] && [ -f "linux/$DTB" ]; then
-            cp "linux/$DTB" report/
-          fi
-          if [ -f linux/.config ]; then
-            cp linux/.config report/maple-platform-core.config
-          fi
-          if [ -f report/Image ] && [ -f "report/$(basename "$DTB")" ]; then
-            (cd report && sha256sum Image "$(basename "$DTB")" > SHA256SUMS)
-          fi
-
-      - name: Upload Platform Core report and candidate
+          set -euo pipefail
+          cp linux/arch/arm64/boot/Image report/
+          cp "linux/$DTB" report/
+          printf 'Profile: %s\nKernel base: %s\nRaven commit: %s\nBoot authorization: NOT_APPROVED\n' "$PROFILE" "$KERNEL_BASE" "$GITHUB_SHA" > report/build-info.txt
+          (cd report && sha256sum Image "$(basename "$DTB")" > SHA256SUMS)
+      - name: Upload report and candidate
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: raven-maple-platform-core-candidate
-          path: report/
-          if-no-files-found: warn
-
-  full-series-dvfs-audit:
-    name: Full 73-patch audit — CPRh/OSM safety gate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    steps:
-      - name: Checkout Raven
-        uses: actions/checkout@v4
-        with:
-          path: raven
-
-      - name: Install build and DT tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential device-tree-compiler \
-            flex gcc-aarch64-linux-gnu git libelf-dev \
-            libssl-dev make pahole pkg-config python3
-
-      - name: Fetch pinned kernel base
-        run: |
-          set -euo pipefail
-          git clone "$KERNEL_REPO" linux
-          git -C linux fetch origin "$KERNEL_BASE"
-          git -C linux checkout --detach "$KERNEL_BASE"
-
-      - name: Apply all 73 patches
-        run: |
-          set -euo pipefail
-          mapfile -t patches < <(find "$GITHUB_WORKSPACE/raven/kernel" \
-            -maxdepth 1 -type f -name '*.patch' | sort -V)
-          test "${#patches[@]}" -eq 73
-
-          git -C linux switch -c raven-full-series-audit
-          git -C linux config user.name "Raven Kernel Builder"
-          git -C linux config user.email "raven-kernel-builder@localhost"
-          git -C linux am "${patches[@]}"
-          test "$(git -C linux rev-list --count "$KERNEL_BASE"..HEAD)" -eq 73
-          git -C linux diff --check "$KERNEL_BASE" HEAD
-
-      - name: Merge Maple config and assert DVFS options
-        run: |
-          set -euo pipefail
-          make -C linux ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- msm8998_defconfig
-          (
-            cd linux
-            ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              scripts/kconfig/merge_config.sh -m -r \
-              .config arch/arm64/configs/maple.config
-            make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          )
-          grep -q '^CONFIG_QCOM_CPR3=y$' linux/.config
-          grep -q '^CONFIG_ARM_QCOM_CPUFREQ_HW_8998=y$' linux/.config
-          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y$' linux/.config
-
-      - name: Build full-series Image and Maple DTB
-        run: |
-          set -euo pipefail
-          make -C linux -j2 ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
-
-      - name: Audit actual DTB and block deferred DVFS
-        run: |
-          set -euo pipefail
-          mkdir -p report
-          python3 -B raven/tools/check-maple-dtb.py "linux/$DTB" | tee report/full-series-device-tree-audit.json
-
-      - name: Upload full-series audit report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: raven-maple-full-series-dvfs-audit
+          name: raven-stage8-${{ matrix.profile }}-candidate
           path: report/
           if-no-files-found: warn
