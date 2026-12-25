@@ -262,7 +262,7 @@ index 000000000..cc94d3d02
 +
 +/**
 + * @brief qcom_fg_sram_request_access() - Request access to SRAM and wait for it
-+ * 
++ *
 + * @param chip Pointer to chip
 + * @return int 0 on success, negative errno on error
 + */
