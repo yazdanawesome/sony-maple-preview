@@ -1,0 +1,133 @@
+name: Raven Stage 18 Maple touch reset (NOT BOOT APPROVED)
+on:
+  workflow_dispatch:
+  push:
+    branches: ["raven/stage18-touch-reset-power"]
+    paths:
+      - ".github/workflows/raven-stage18-touch.yml"
+      - "experiments/stage8/**"
+permissions:
+  contents: read
+concurrency:
+  group: raven-stage18-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KERNEL_BASE: 4e0c53280d9757b3872d3823b9f94066669aa388
+  KERNEL_REPO: https://github.com/msm8998-mainline/linux.git
+  DTB: arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dtb
+jobs:
+  isolated:
+    name: Stage 18 - ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [touch-f11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: raven
+      - name: Install build and DT tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu git libelf-dev libssl-dev make pahole pkg-config python3
+      - name: Fetch pinned kernel and apply exact safe 68 patches
+        run: |
+          set -euo pipefail
+          git init linux
+          git -C linux remote add origin "$KERNEL_REPO"
+          git -C linux fetch --depth=1 origin "$KERNEL_BASE"
+          git -C linux checkout --detach "$KERNEL_BASE"
+          test "$(git -C linux rev-parse HEAD)" = "$KERNEL_BASE"
+          mapfile -t patches < <(find "$GITHUB_WORKSPACE/raven/kernel" -maxdepth 1 -type f -name '*.patch' | sort -V)
+          test "${#patches[@]}" -eq 73
+          git -C linux switch -c raven-stage8
+          git -C linux config user.name "Raven Kernel Builder"
+          git -C linux config user.email "raven-kernel-builder@localhost"
+          git -C linux am "${patches[@]:0:68}"
+          test "$(git -C linux rev-list --count "$KERNEL_BASE"..HEAD)" = 68
+          git -C linux diff --check "$KERNEL_BASE" HEAD
+      - name: Apply Maple touch enable polarity and reset sequencing
+        run: |
+          set -euo pipefail
+          printf '%s' 'ZGlmZiAtLWdpdCBhL2RyaXZlcnMvaW5wdXQvcm1pNC9ybWlfaTJjLmMgYi9kcml2ZXJzL2lucHV0L3JtaTQvcm1pX2kyYy5jCi0tLSBhL2RyaXZlcnMvaW5wdXQvcm1pNC9ybWlfaTJjLmMKKysrIGIvZHJpdmVycy9pbnB1dC9ybWk0L3JtaV9pMmMuYwpAQCAtOCw2ICs4LDcgQEAKICNpbmNsdWRlIDxsaW51eC9ybWkuaD4KICNpbmNsdWRlIDxsaW51eC9vZi5oPgogI2luY2x1ZGUgPGxpbnV4L2RlbGF5Lmg+CisjaW5jbHVkZSA8bGludXgvZ3Bpby9jb25zdW1lci5oPgogI2luY2x1ZGUgPGxpbnV4L3JlZ3VsYXRvci9jb25zdW1lci5oPgogI2luY2x1ZGUgInJtaV9kcml2ZXIuaCIKIApAQCAtNDAsNiArNDEsOCBAQAogCiAJc3RydWN0IHJlZ3VsYXRvcl9idWxrX2RhdGEgc3VwcGxpZXNbMl07CiAJdTMyIHN0YXJ0dXBfZGVsYXk7CisJc3RydWN0IGdwaW9fZGVzYyAqcmVzZXRfZ3BpbzsKKwl1MzIgcmVzZXRfZGVsYXk7CiB9OwogCiAjZGVmaW5lIFJNSV9QQUdFX1NFTEVDVF9SRUdJU1RFUiAweGZmCkBAIC0xODMsMTAgKzE4NiwyOCBAQAogTU9EVUxFX0RFVklDRV9UQUJMRShvZiwgcm1pX2kyY19vZl9tYXRjaCk7CiAjZW5kaWYKIAorLyogT3B0aW9uYWwgYWN0aXZlLXBvbGFyaXR5IHJlc2V0IGxpbmUsIGFzc2VydGVkIHVudGlsIGJvdGggcmFpbHMgc2V0dGxlLiAqLworc3RhdGljIHZvaWQgcm1pX2kyY19yZXNldF9hc3NlcnQoc3RydWN0IHJtaV9pMmNfeHBvcnQgKnJtaV9pMmMpCit7CisJaWYgKHJtaV9pMmMtPnJlc2V0X2dwaW8pCisJCWdwaW9kX3NldF92YWx1ZV9jYW5zbGVlcChybWlfaTJjLT5yZXNldF9ncGlvLCAxKTsKK30KKworc3RhdGljIHZvaWQgcm1pX2kyY19yZXNldF9yZWxlYXNlKHN0cnVjdCBybWlfaTJjX3hwb3J0ICpybWlfaTJjKQoreworCWlmIChybWlfaTJjLT5yZXNldF9ncGlvKSB7CisJCWdwaW9kX3NldF92YWx1ZV9jYW5zbGVlcChybWlfaTJjLT5yZXNldF9ncGlvLCAwKTsKKwkJbXNsZWVwKHJtaV9pMmMtPnJlc2V0X2RlbGF5KTsKKwkJLyogUmVzZXQgaW52YWxpZGF0ZXMgdGhlIHRyYW5zcG9ydCdzIGNhY2hlZCBwYWdlLiAqLworCQlybWlfaTJjLT5wYWdlID0gLTE7CisJfQorfQorCiBzdGF0aWMgdm9pZCBybWlfaTJjX3JlZ3VsYXRvcl9idWxrX2Rpc2FibGUodm9pZCAqZGF0YSkKIHsKIAlzdHJ1Y3Qgcm1pX2kyY194cG9ydCAqcm1pX2kyYyA9IGRhdGE7CiAKKwlybWlfaTJjX3Jlc2V0X2Fzc2VydChybWlfaTJjKTsKIAlyZWd1bGF0b3JfYnVsa19kaXNhYmxlKEFSUkFZX1NJWkUocm1pX2kyYy0+c3VwcGxpZXMpLAogCQkJICAgICAgIHJtaV9pMmMtPnN1cHBsaWVzKTsKIH0KQEAgLTIzNSw2ICsyNTYsMTggQEAKIAlpZiAoZXJyb3IgPCAwKQogCQlyZXR1cm4gZXJyb3I7CiAKKwlybWlfaTJjLT5yZXNldF9ncGlvID0gZGV2bV9ncGlvZF9nZXRfb3B0aW9uYWwoJmNsaWVudC0+ZGV2LCAicmVzZXQiLAorCQkJCQkJICAgICBHUElPRF9PVVRfSElHSCk7CisJaWYgKElTX0VSUihybWlfaTJjLT5yZXNldF9ncGlvKSkKKwkJcmV0dXJuIGRldl9lcnJfcHJvYmUoJmNsaWVudC0+ZGV2LCBQVFJfRVJSKHJtaV9pMmMtPnJlc2V0X2dwaW8pLAorCQkJCSAgICAgImNvdWxkIG5vdCBhY3F1aXJlIHJlc2V0IEdQSU9cbiIpOworCWlmIChybWlfaTJjLT5yZXNldF9ncGlvKSB7CisJCXJtaV9pMmMtPnJlc2V0X2RlbGF5ID0gMTAwOworCQlvZl9wcm9wZXJ0eV9yZWFkX3UzMihjbGllbnQtPmRldi5vZl9ub2RlLCAic3luYSxyZXNldC1kZWxheS1tcyIsCisJCQkJICAgICAmcm1pX2kyYy0+cmVzZXRfZGVsYXkpOworCQlybWlfaTJjLT5yZXNldF9kZWxheSA9IGNsYW1wX3QodTMyLCBybWlfaTJjLT5yZXNldF9kZWxheSwgMSwgMjAwMCk7CisJfQorCiAJZXJyb3IgPSByZWd1bGF0b3JfYnVsa19lbmFibGUoQVJSQVlfU0laRShybWlfaTJjLT5zdXBwbGllcyksCiAJCQkJICAgICAgIHJtaV9pMmMtPnN1cHBsaWVzKTsKIAlpZiAoZXJyb3IgPCAwKQpAQCAtMjUwLDYgKzI4Myw3IEBACiAJCQkgICAgICZybWlfaTJjLT5zdGFydHVwX2RlbGF5KTsKIAogCW1zbGVlcChybWlfaTJjLT5zdGFydHVwX2RlbGF5KTsKKwlybWlfaTJjX3Jlc2V0X3JlbGVhc2Uocm1pX2kyYyk7CiAKIAlybWlfaTJjLT5jbGllbnQgPSBjbGllbnQ7CiAJbXV0ZXhfaW5pdCgmcm1pX2kyYy0+cGFnZV9tdXRleCk7CkBAIC0yOTcsNiArMzMxLDcgQEAKIAlpZiAocmV0KQogCQlkZXZfd2FybihkZXYsICJGYWlsZWQgdG8gcmVzdW1lIGRldmljZTogJWRcbiIsIHJldCk7CiAKKwlybWlfaTJjX3Jlc2V0X2Fzc2VydChybWlfaTJjKTsKIAlyZWd1bGF0b3JfYnVsa19kaXNhYmxlKEFSUkFZX1NJWkUocm1pX2kyYy0+c3VwcGxpZXMpLAogCQkJICAgICAgIHJtaV9pMmMtPnN1cHBsaWVzKTsKIApAQCAtMzE1LDYgKzM1MCw3IEBACiAJCXJldHVybiByZXQ7CiAKIAltc2xlZXAocm1pX2kyYy0+c3RhcnR1cF9kZWxheSk7CisJcm1pX2kyY19yZXNldF9yZWxlYXNlKHJtaV9pMmMpOwogCiAJcmV0ID0gcm1pX2RyaXZlcl9yZXN1bWUocm1pX2kyYy0+eHBvcnQucm1pX2RldiwgdHJ1ZSk7CiAJaWYgKHJldCkKQEAgLTMzMyw2ICszNjksNyBAQAogCWlmIChyZXQpCiAJCWRldl93YXJuKGRldiwgIkZhaWxlZCB0byByZXN1bWUgZGV2aWNlOiAlZFxuIiwgcmV0KTsKIAorCXJtaV9pMmNfcmVzZXRfYXNzZXJ0KHJtaV9pMmMpOwogCXJlZ3VsYXRvcl9idWxrX2Rpc2FibGUoQVJSQVlfU0laRShybWlfaTJjLT5zdXBwbGllcyksCiAJCQkgICAgICAgcm1pX2kyYy0+c3VwcGxpZXMpOwogCkBAIC0zNTEsNiArMzg4LDcgQEAKIAkJcmV0dXJuIHJldDsKIAogCW1zbGVlcChybWlfaTJjLT5zdGFydHVwX2RlbGF5KTsKKwlybWlfaTJjX3Jlc2V0X3JlbGVhc2Uocm1pX2kyYyk7CiAKIAlyZXQgPSBybWlfZHJpdmVyX3Jlc3VtZShybWlfaTJjLT54cG9ydC5ybWlfZGV2LCBmYWxzZSk7CiAJaWYgKHJldCkKZGlmZiAtLWdpdCBhL2FyY2gvYXJtNjQvYm9vdC9kdHMvcWNvbS9tc204OTk4LXNvbnkteHBlcmlhLXlvc2hpbm8tbWFwbGUuZHRzIGIvYXJjaC9hcm02NC9ib290L2R0cy9xY29tL21zbTg5OTgtc29ueS14cGVyaWEteW9zaGluby1tYXBsZS5kdHMKLS0tIGEvYXJjaC9hcm02NC9ib290L2R0cy9xY29tL21zbTg5OTgtc29ueS14cGVyaWEteW9zaGluby1tYXBsZS5kdHMKKysrIGIvYXJjaC9hcm02NC9ib290L2R0cy9xY29tL21zbTg5OTgtc29ueS14cGVyaWEteW9zaGluby1tYXBsZS5kdHMKQEAgLTIyOCwzICsyMjgsMjUgQEAKIAlyZWd1bGF0b3ItbWluLW1pY3Jvdm9sdCA9IDwyNzA0MDAwPjsKIAlyZWd1bGF0b3ItbWF4LW1pY3Jvdm9sdCA9IDwyNzA0MDAwPjsKIH07CisKKy8qIE1hcGxlIG9ubHk6IGJvYXJkIGxhYmVscyBleHBsaWNpdGx5IGlkZW50aWZ5IGFuIGFjdGl2ZS1oaWdoIFZJTyBlbmFibGUKKyAqIGFuZCBhY3RpdmUtbG93IHRvdWNoc2NyZWVuIHJlc2V0LiBOZXZlciBhbHRlciB0aGUgc3VwcGx5IHZvbHRhZ2UuICovCismdG91Y2hfdmRkaW9fdnJlZyB7CisJZW5hYmxlLWFjdGl2ZS1oaWdoOworfTsKKworJmJsc3AxX2kyYzUgeworCXRvdWNoc2NyZWVuQDJjIHsKKwkJcmVzZXQtZ3Bpb3MgPSA8JnRsbW0gODkgR1BJT19BQ1RJVkVfTE9XPjsKKwkJcGluY3RybC0wID0gPCZ0c19pbnRfbiAmcmF2ZW5fdHNfcmVzZXRfbj47CisJfTsKK307CisKKyZ0bG1tIHsKKwlyYXZlbl90c19yZXNldF9uOiByYXZlbi10cy1yZXNldC1uLXN0YXRlIHsKKwkJcGlucyA9ICJncGlvODkiOworCQlmdW5jdGlvbiA9ICJncGlvIjsKKwkJZHJpdmUtc3RyZW5ndGggPSA8Mj47CisJCWJpYXMtZGlzYWJsZTsKKwl9OworfTsK' | base64 -d > "$RUNNER_TEMP/stage18-touch-reset.patch"
+          git -C linux apply --check "$RUNNER_TEMP/stage18-touch-reset.patch"
+          git -C linux apply "$RUNNER_TEMP/stage18-touch-reset.patch"
+          git -C linux diff --check
+      - name: Configure safe base and independent feature profile
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8998_defconfig
+          (
+            cd linux
+            ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- scripts/kconfig/merge_config.sh -m -r .config arch/arm64/configs/maple.config
+            scripts/config --file .config --disable MODULES --disable SCSI_UFSHCD --disable SCSI_UFSHCD_PLATFORM --disable SCSI_UFS_QCOM --disable PHY_QCOM_QMP_UFS
+            if [ "$PROFILE" = usb-acm ]; then
+              scripts/config --file .config --enable USB_CONFIGFS_ACM
+            fi
+            if [ "$PROFILE" = touch-f11 ]; then
+              scripts/config --file .config --enable RMI4_F11
+            fi
+            make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+            if [ "$PROFILE" = touch-f11 ]; then
+              for opt in RMI4_CORE RMI4_I2C RMI4_2D_SENSOR RMI4_F11 RMI4_F12; do grep -qx "CONFIG_$opt=y" .config; done
+            else
+              grep -qx '# CONFIG_RMI4_F11 is not set' .config
+            fi
+            if [ "$PROFILE" = usb-acm ]; then
+              for opt in USB_CONFIGFS USB_CONFIGFS_ACM USB_F_ACM USB_U_SERIAL CONFIGFS_FS DEVTMPFS USB_DWC3_DUAL_ROLE; do grep -qx "CONFIG_$opt=y" .config; done
+            else
+              grep -qx '# CONFIG_USB_CONFIGFS_ACM is not set' .config
+            fi
+          )
+          mkdir -p report
+          python3 -B raven/tools/check-maple-config.py linux/.config linux/arch/arm64/configs/maple.config --expected-fragment-count 66 | tee report/maple-config-policy.json
+          cp linux/.config report/maple-platform-core.config
+      - name: Build ARM64 kernel and exact Maple DTB
+        run: |
+          set -euo pipefail
+          make -C linux -j4 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
+      - name: Validate linked SD-only kernel and DTB
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          symbols=$(mktemp)
+          trap 'rm -f "$symbols"' EXIT
+          aarch64-linux-gnu-nm --defined-only linux/vmlinux > "$symbols"
+          if [ "$PROFILE" = touch-f11 ]; then
+            test -s linux/drivers/input/rmi4/rmi_f11.o
+            grep -Eq '[[:space:]]rmi_f11_handler$' "$symbols"
+            fdtget -t s "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c compatible | grep -qw 'syna,rmi4-i2c'
+            fdtget -l "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c | grep -qx 'rmi4-f11@11'
+          fi
+          grep -qx CONFIG_INPUT_PM8941_PWRKEY=y linux/.config
+          grep -qx CONFIG_POWER_RESET_QCOM_PON=y linux/.config
+          grep -qx CONFIG_REBOOT_MODE=y linux/.config
+          fdtget -p "linux/$DTB" /touch-vddio-vreg | grep -qx enable-active-high
+          read -r gpio_controller gpio_pin gpio_flags < <(fdtget -t u "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c reset-gpios)
+          test "$gpio_pin" = 89 && test "$gpio_flags" = 1
+          test "$(fdtget -t u "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c syna,reset-delay-ms)" = 220
+          python3 -B raven/tools/check-maple-config.py linux/.config linux/arch/arm64/configs/maple.config --expected-fragment-count 66 --symbols "$symbols" | tee report/maple-linked-config-policy.json
+          python3 -B raven/tools/check-maple-dtb.py "linux/$DTB" | tee report/maple-dtb-policy.json
+      - name: Collect only source-derived candidate artifacts, not approved for boot
+        if: success()
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          cp linux/arch/arm64/boot/Image report/
+          cp "linux/$DTB" report/
+          printf 'Profile: %s\nKernel base: %s\nRaven commit: %s\nBoot authorization: NOT_APPROVED\n' "$PROFILE" "$KERNEL_BASE" "$GITHUB_SHA" > report/build-info.txt
+          (cd report && sha256sum Image "$(basename "$DTB")" > SHA256SUMS)
+      - name: Upload report and candidate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage18-touch-f11-candidate
+          path: report/
+          if-no-files-found: warn
+
