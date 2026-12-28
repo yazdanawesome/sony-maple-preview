@@ -1,15 +1,14 @@
-name: Raven Stage 8 isolated kernel experiments (NOT BOOT APPROVED)
+name: Raven Stage 29 Android 13 kernel and official image preparation (NOT BOOT APPROVED)
 on:
   workflow_dispatch:
   push:
-    branches: ["raven/stage8-touch-usb-spmi-isolated"]
+    branches: ["raven/stage29-android13-binderfs"]
     paths:
       - ".github/workflows/raven-maple-kernel.yml"
-      - "experiments/stage8/**"
 permissions:
   contents: read
 concurrency:
-  group: raven-stage8-${{ github.ref }}
+  group: raven-stage29-${{ github.ref }}
   cancel-in-progress: true
 env:
   KERNEL_BASE: 4e0c53280d9757b3872d3823b9f94066669aa388
@@ -17,13 +16,13 @@ env:
   DTB: arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dtb
 jobs:
   isolated:
-    name: Stage 8 - ${{ matrix.profile }}
+    name: Stage 29 Android 13 - ${{ matrix.profile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
-        profile: [touch-f11, usb-acm, spmi-review]
+        profile: [touch-f11]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +41,7 @@ jobs:
           test "$(git -C linux rev-parse HEAD)" = "$KERNEL_BASE"
           mapfile -t patches < <(find "$GITHUB_WORKSPACE/raven/kernel" -maxdepth 1 -type f -name '*.patch' | sort -V)
           test "${#patches[@]}" -eq 73
-          git -C linux switch -c raven-stage8
+          git -C linux switch -c raven-stage29
           git -C linux config user.name "Raven Kernel Builder"
           git -C linux config user.email "raven-kernel-builder@localhost"
           git -C linux am "${patches[@]:0:68}"
@@ -73,7 +72,10 @@ jobs:
             if [ "$PROFILE" = touch-f11 ]; then
               scripts/config --file .config --enable RMI4_F11
             fi
+            scripts/config --file .config --enable ANDROID_BINDERFS
             make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+            for opt in ANDROID_BINDER_IPC ANDROID_BINDERFS NAMESPACES IPC_NS UTS_NS USER_NS PID_NS NET_NS CGROUPS CGROUP_PIDS MEMCG SECCOMP_FILTER MEMFD_CREATE TMPFS_XATTR EXT4_FS_SECURITY OVERLAY_FS BLK_DEV_LOOP VETH BRIDGE NETFILTER SECURITY SECURITY_SELINUX; do grep -qx "CONFIG_$opt=y" .config; done
+            for opt in SCSI_UFSHCD SCSI_UFSHCD_PLATFORM SCSI_UFS_QCOM PHY_QCOM_QMP_UFS; do if grep -Eq "^CONFIG_$opt=[ym]$" .config; then echo "Forbidden UFS option: $opt"; exit 1; fi; done
             if [ "$PROFILE" = touch-f11 ]; then
               for opt in RMI4_CORE RMI4_I2C RMI4_2D_SENSOR RMI4_F11 RMI4_F12; do grep -qx "CONFIG_$opt=y" .config; done
             else
@@ -100,6 +102,8 @@ jobs:
           symbols=$(mktemp)
           trap 'rm -f "$symbols"' EXIT
           aarch64-linux-gnu-nm --defined-only linux/vmlinux > "$symbols"
+          test -s linux/drivers/android/binderfs.o
+          grep -Eq '[[:space:]]init_binderfs$' "$symbols"
           if [ "$PROFILE" = touch-f11 ]; then
             test -s linux/drivers/input/rmi4/rmi_f11.o
             grep -Eq '[[:space:]]rmi_f11_handler$' "$symbols"
@@ -122,6 +126,68 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: raven-stage8-${{ matrix.profile }}-candidate
+          name: raven-stage29-binderfs-kernel-candidate
           path: report/
           if-no-files-found: warn
+
+  android-images:
+    name: Verify official Android 13 arm64 images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Download the pinned official VANILLA and MAINLINE archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p images segments
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 'https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip/download' -o images/system.zip
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 'https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-20.0-20260927-MAINLINE-waydroid_arm64-vendor.zip/download' -o images/vendor.zip
+          test "$(stat -c %s images/system.zip)" = 912267974
+          test "$(stat -c %s images/vendor.zip)" = 147678746
+          printf '%s  %s\n' 5fb8179ed4455f45919c5a2bfbfdd1591619295994ad321217f03bb1dcfc53a7 images/system.zip 20a49c11961a5ac7295320f578764eeab3c982b217f1bfde7473adfc22e747ae images/vendor.zip | sha256sum -c -
+          split -b 240000000 -d -a 2 images/system.zip segments/system.part-
+          cp images/vendor.zip segments/vendor.zip
+          (cd segments && sha256sum system.part-* vendor.zip > SHA256SUMS)
+          test "$(find segments -name 'system.part-*' | wc -l)" -eq 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage29-android13-system-part-00
+          path: segments/system.part-00
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage29-android13-system-part-01
+          path: segments/system.part-01
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage29-android13-system-part-02
+          path: segments/system.part-02
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage29-android13-system-part-03
+          path: segments/system.part-03
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage29-android13-vendor
+          path: segments/vendor.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-stage29-android13-sha256
+          path: segments/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: error
+
