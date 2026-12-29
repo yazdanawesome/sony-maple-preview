@@ -1,14 +1,15 @@
-name: Raven Stage 29 Android 13 kernel and official image preparation (NOT BOOT APPROVED)
+name: Raven Stage 29B joint Maple DT and BinderFS (NOT BOOT APPROVED)
 on:
   workflow_dispatch:
   push:
-    branches: ["raven/stage29-android13-binderfs"]
+    branches: ["raven/stage29b-joint-dtb-binderfs"]
     paths:
       - ".github/workflows/raven-maple-kernel.yml"
+      - "experiments/stage8/**"
 permissions:
   contents: read
 concurrency:
-  group: raven-stage29-${{ github.ref }}
+  group: raven-stage29b-${{ github.ref }}
   cancel-in-progress: true
 env:
   KERNEL_BASE: 4e0c53280d9757b3872d3823b9f94066669aa388
@@ -16,7 +17,7 @@ env:
   DTB: arch/arm64/boot/dts/qcom/msm8998-sony-xperia-yoshino-maple.dtb
 jobs:
   isolated:
-    name: Stage 29 Android 13 - ${{ matrix.profile }}
+    name: Stage 29B - ${{ matrix.profile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     strategy:
@@ -41,20 +42,18 @@ jobs:
           test "$(git -C linux rev-parse HEAD)" = "$KERNEL_BASE"
           mapfile -t patches < <(find "$GITHUB_WORKSPACE/raven/kernel" -maxdepth 1 -type f -name '*.patch' | sort -V)
           test "${#patches[@]}" -eq 73
-          git -C linux switch -c raven-stage29
+          git -C linux switch -c raven-stage8
           git -C linux config user.name "Raven Kernel Builder"
           git -C linux config user.email "raven-kernel-builder@localhost"
           git -C linux am "${patches[@]:0:68}"
           test "$(git -C linux rev-list --count "$KERNEL_BASE"..HEAD)" = 68
           git -C linux diff --check "$KERNEL_BASE" HEAD
-      - name: Apply only the isolated SPMI draft to SPMI profile
-        if: matrix.profile == 'spmi-review'
+      - name: Apply Maple touch enable polarity and reset sequencing
         run: |
           set -euo pipefail
-          patch="$GITHUB_WORKSPACE/raven/experiments/stage8/spmi-stale-irq-DRAFT.patch"
-          git -C linux apply --check "$patch"
-          git -C linux apply "$patch"
-          test "$(git -C linux diff --name-only)" = drivers/spmi/spmi-pmic-arb.c
+          printf '%s' 'ZGlmZiAtLWdpdCBhL2FyY2gvYXJtNjQvYm9vdC9kdHMvcWNvbS9tc204OTk4LXNvbnkteHBlcmlhLXlvc2hpbm8tbWFwbGUuZHRzIGIvYXJjaC9hcm02NC9ib290L2R0cy9xY29tL21zbTg5OTgtc29ueS14cGVyaWEteW9zaGluby1tYXBsZS5kdHMKaW5kZXggMjJlYWJhNS4uMWI1NzM2MCAxMDA2NDQKLS0tIGEvYXJjaC9hcm02NC9ib290L2R0cy9xY29tL21zbTg5OTgtc29ueS14cGVyaWEteW9zaGluby1tYXBsZS5kdHMKKysrIGIvYXJjaC9hcm02NC9ib290L2R0cy9xY29tL21zbTg5OTgtc29ueS14cGVyaWEteW9zaGluby1tYXBsZS5kdHMKQEAgLTU5OSwzICs1OTksMjUgQEAKIAkJbGluZS1uYW1lID0gIndzYS1yaWdodC1lbiI7CiAJfTsKIH07CisKKy8qIE1hcGxlIG9ubHk6IGJvYXJkIGxhYmVscyBleHBsaWNpdGx5IGlkZW50aWZ5IGFuIGFjdGl2ZS1oaWdoIFZJTyBlbmFibGUKKyAqIGFuZCBhY3RpdmUtbG93IHRvdWNoc2NyZWVuIHJlc2V0LiBOZXZlciBhbHRlciB0aGUgc3VwcGx5IHZvbHRhZ2UuICovCismdG91Y2hfdmRkaW9fdnJlZyB7CisJZW5hYmxlLWFjdGl2ZS1oaWdoOworfTsKKworJmJsc3AxX2kyYzUgeworCXRvdWNoc2NyZWVuQDJjIHsKKwkJcmVzZXQtZ3Bpb3MgPSA8JnRsbW0gODkgR1BJT19BQ1RJVkVfTE9XPjsKKwkJcGluY3RybC0wID0gPCZ0c19pbnRfbiAmcmF2ZW5fdHNfcmVzZXRfbj47CisJfTsKK307CisKKyZ0bG1tIHsKKwlyYXZlbl90c19yZXNldF9uOiByYXZlbi10cy1yZXNldC1uLXN0YXRlIHsKKwkJcGlucyA9ICJncGlvODkiOworCQlmdW5jdGlvbiA9ICJncGlvIjsKKwkJZHJpdmUtc3RyZW5ndGggPSA8Mj47CisJCWJpYXMtZGlzYWJsZTsKKwl9OworfTsKZGlmZiAtLWdpdCBhL2RyaXZlcnMvaW5wdXQvcm1pNC9ybWlfaTJjLmMgYi9kcml2ZXJzL2lucHV0L3JtaTQvcm1pX2kyYy5jCmluZGV4IDNjMGM1ZmQuLjA4NTc5YmQgMTAwNjQ0Ci0tLSBhL2RyaXZlcnMvaW5wdXQvcm1pNC9ybWlfaTJjLmMKKysrIGIvZHJpdmVycy9pbnB1dC9ybWk0L3JtaV9pMmMuYwpAQCAtOCw2ICs4LDcgQEAKICNpbmNsdWRlIDxsaW51eC9ybWkuaD4KICNpbmNsdWRlIDxsaW51eC9vZi5oPgogI2luY2x1ZGUgPGxpbnV4L2RlbGF5Lmg+CisjaW5jbHVkZSA8bGludXgvZ3Bpby9jb25zdW1lci5oPgogI2luY2x1ZGUgPGxpbnV4L3JlZ3VsYXRvci9jb25zdW1lci5oPgogI2luY2x1ZGUgInJtaV9kcml2ZXIuaCIKIApAQCAtNDAsNiArNDEsOCBAQCBzdHJ1Y3Qgcm1pX2kyY194cG9ydCB7CiAKIAlzdHJ1Y3QgcmVndWxhdG9yX2J1bGtfZGF0YSBzdXBwbGllc1syXTsKIAl1MzIgc3RhcnR1cF9kZWxheTsKKwlzdHJ1Y3QgZ3Bpb19kZXNjICpyZXNldF9ncGlvOworCXUzMiByZXNldF9kZWxheTsKIH07CiAKICNkZWZpbmUgUk1JX1BBR0VfU0VMRUNUX1JFR0lTVEVSIDB4ZmYKQEAgLTE4MywxMCArMTg2LDI4IEBAIHN0YXRpYyBjb25zdCBzdHJ1Y3Qgb2ZfZGV2aWNlX2lkIHJtaV9pMmNfb2ZfbWF0Y2hbXSA9IHsKIE1PRFVMRV9ERVZJQ0VfVEFCTEUob2YsIHJtaV9pMmNfb2ZfbWF0Y2gpOwogI2VuZGlmCiAKKy8qIE9wdGlvbmFsIGFjdGl2ZS1wb2xhcml0eSByZXNldCBsaW5lLCBhc3NlcnRlZCB1bnRpbCBib3RoIHJhaWxzIHNldHRsZS4gKi8KK3N0YXRpYyB2b2lkIHJtaV9pMmNfcmVzZXRfYXNzZXJ0KHN0cnVjdCBybWlfaTJjX3hwb3J0ICpybWlfaTJjKQoreworCWlmIChybWlfaTJjLT5yZXNldF9ncGlvKQorCQlncGlvZF9zZXRfdmFsdWVfY2Fuc2xlZXAocm1pX2kyYy0+cmVzZXRfZ3BpbywgMSk7Cit9CisKK3N0YXRpYyB2b2lkIHJtaV9pMmNfcmVzZXRfcmVsZWFzZShzdHJ1Y3Qgcm1pX2kyY194cG9ydCAqcm1pX2kyYykKK3sKKwlpZiAocm1pX2kyYy0+cmVzZXRfZ3BpbykgeworCQlncGlvZF9zZXRfdmFsdWVfY2Fuc2xlZXAocm1pX2kyYy0+cmVzZXRfZ3BpbywgMCk7CisJCW1zbGVlcChybWlfaTJjLT5yZXNldF9kZWxheSk7CisJCS8qIFJlc2V0IGludmFsaWRhdGVzIHRoZSB0cmFuc3BvcnQncyBjYWNoZWQgcGFnZS4gKi8KKwkJcm1pX2kyYy0+cGFnZSA9IC0xOworCX0KK30KKwogc3RhdGljIHZvaWQgcm1pX2kyY19yZWd1bGF0b3JfYnVsa19kaXNhYmxlKHZvaWQgKmRhdGEpCiB7CiAJc3RydWN0IHJtaV9pMmNfeHBvcnQgKnJtaV9pMmMgPSBkYXRhOwogCisJcm1pX2kyY19yZXNldF9hc3NlcnQocm1pX2kyYyk7CiAJcmVndWxhdG9yX2J1bGtfZGlzYWJsZShBUlJBWV9TSVpFKHJtaV9pMmMtPnN1cHBsaWVzKSwKIAkJCSAgICAgICBybWlfaTJjLT5zdXBwbGllcyk7CiB9CkBAIC0yMzUsNiArMjU2LDE4IEBAIHN0YXRpYyBpbnQgcm1pX2kyY19wcm9iZShzdHJ1Y3QgaTJjX2NsaWVudCAqY2xpZW50KQogCWlmIChlcnJvciA8IDApCiAJCXJldHVybiBlcnJvcjsKIAorCXJtaV9pMmMtPnJlc2V0X2dwaW8gPSBkZXZtX2dwaW9kX2dldF9vcHRpb25hbCgmY2xpZW50LT5kZXYsICJyZXNldCIsCisJCQkJCQkgICAgIEdQSU9EX09VVF9ISUdIKTsKKwlpZiAoSVNfRVJSKHJtaV9pMmMtPnJlc2V0X2dwaW8pKQorCQlyZXR1cm4gZGV2X2Vycl9wcm9iZSgmY2xpZW50LT5kZXYsIFBUUl9FUlIocm1pX2kyYy0+cmVzZXRfZ3BpbyksCisJCQkJICAgICAiY291bGQgbm90IGFjcXVpcmUgcmVzZXQgR1BJT1xuIik7CisJaWYgKHJtaV9pMmMtPnJlc2V0X2dwaW8pIHsKKwkJcm1pX2kyYy0+cmVzZXRfZGVsYXkgPSAxMDA7CisJCW9mX3Byb3BlcnR5X3JlYWRfdTMyKGNsaWVudC0+ZGV2Lm9mX25vZGUsICJzeW5hLHJlc2V0LWRlbGF5LW1zIiwKKwkJCQkgICAgICZybWlfaTJjLT5yZXNldF9kZWxheSk7CisJCXJtaV9pMmMtPnJlc2V0X2RlbGF5ID0gY2xhbXBfdCh1MzIsIHJtaV9pMmMtPnJlc2V0X2RlbGF5LCAxLCAyMDAwKTsKKwl9CisKIAllcnJvciA9IHJlZ3VsYXRvcl9idWxrX2VuYWJsZShBUlJBWV9TSVpFKHJtaV9pMmMtPnN1cHBsaWVzKSwKIAkJCQkgICAgICAgcm1pX2kyYy0+c3VwcGxpZXMpOwogCWlmIChlcnJvciA8IDApCkBAIC0yNTAsNiArMjgzLDcgQEAgc3RhdGljIGludCBybWlfaTJjX3Byb2JlKHN0cnVjdCBpMmNfY2xpZW50ICpjbGllbnQpCiAJCQkgICAgICZybWlfaTJjLT5zdGFydHVwX2RlbGF5KTsKIAogCW1zbGVlcChybWlfaTJjLT5zdGFydHVwX2RlbGF5KTsKKwlybWlfaTJjX3Jlc2V0X3JlbGVhc2Uocm1pX2kyYyk7CiAKIAlybWlfaTJjLT5jbGllbnQgPSBjbGllbnQ7CiAJbXV0ZXhfaW5pdCgmcm1pX2kyYy0+cGFnZV9tdXRleCk7CkBAIC0yOTcsNiArMzMxLDcgQEAgc3RhdGljIGludCBybWlfaTJjX3N1c3BlbmQoc3RydWN0IGRldmljZSAqZGV2KQogCWlmIChyZXQpCiAJCWRldl93YXJuKGRldiwgIkZhaWxlZCB0byByZXN1bWUgZGV2aWNlOiAlZFxuIiwgcmV0KTsKIAorCXJtaV9pMmNfcmVzZXRfYXNzZXJ0KHJtaV9pMmMpOwogCXJlZ3VsYXRvcl9idWxrX2Rpc2FibGUoQVJSQVlfU0laRShybWlfaTJjLT5zdXBwbGllcyksCiAJCQkgICAgICAgcm1pX2kyYy0+c3VwcGxpZXMpOwogCkBAIC0zMTUsNiArMzUwLDcgQEAgc3RhdGljIGludCBybWlfaTJjX3Jlc3VtZShzdHJ1Y3QgZGV2aWNlICpkZXYpCiAJCXJldHVybiByZXQ7CiAKIAltc2xlZXAocm1pX2kyYy0+c3RhcnR1cF9kZWxheSk7CisJcm1pX2kyY19yZXNldF9yZWxlYXNlKHJtaV9pMmMpOwogCiAJcmV0ID0gcm1pX2RyaXZlcl9yZXN1bWUocm1pX2kyYy0+eHBvcnQucm1pX2RldiwgdHJ1ZSk7CiAJaWYgKHJldCkKQEAgLTMzMyw2ICszNjksNyBAQCBzdGF0aWMgaW50IHJtaV9pMmNfcnVudGltZV9zdXNwZW5kKHN0cnVjdCBkZXZpY2UgKmRldikKIAlpZiAocmV0KQogCQlkZXZfd2FybihkZXYsICJGYWlsZWQgdG8gcmVzdW1lIGRldmljZTogJWRcbiIsIHJldCk7CiAKKwlybWlfaTJjX3Jlc2V0X2Fzc2VydChybWlfaTJjKTsKIAlyZWd1bGF0b3JfYnVsa19kaXNhYmxlKEFSUkFZX1NJWkUocm1pX2kyYy0+c3VwcGxpZXMpLAogCQkJICAgICAgIHJtaV9pMmMtPnN1cHBsaWVzKTsKIApAQCAtMzUxLDYgKzM4OCw3IEBAIHN0YXRpYyBpbnQgcm1pX2kyY19ydW50aW1lX3Jlc3VtZShzdHJ1Y3QgZGV2aWNlICpkZXYpCiAJCXJldHVybiByZXQ7CiAKIAltc2xlZXAocm1pX2kyYy0+c3RhcnR1cF9kZWxheSk7CisJcm1pX2kyY19yZXNldF9yZWxlYXNlKHJtaV9pMmMpOwogCiAJcmV0ID0gcm1pX2RyaXZlcl9yZXN1bWUocm1pX2kyYy0+eHBvcnQucm1pX2RldiwgZmFsc2UpOwogCWlmIChyZXQpCg==' | base64 -d > "$RUNNER_TEMP/stage20-touch-reset.patch"
+          git -C linux apply --check "$RUNNER_TEMP/stage20-touch-reset.patch"
+          git -C linux apply "$RUNNER_TEMP/stage20-touch-reset.patch"
           git -C linux diff --check
       - name: Configure safe base and independent feature profile
         env:
@@ -93,7 +92,7 @@ jobs:
       - name: Build ARM64 kernel and exact Maple DTB
         run: |
           set -euo pipefail
-          make -C linux -j2 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
+          make -C linux -j4 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image qcom/msm8998-sony-xperia-yoshino-maple.dtb
       - name: Validate linked SD-only kernel and DTB
         env:
           PROFILE: ${{ matrix.profile }}
@@ -104,14 +103,36 @@ jobs:
           aarch64-linux-gnu-nm --defined-only linux/vmlinux > "$symbols"
           test -s linux/drivers/android/binderfs.o
           grep -Eq '[[:space:]]init_binderfs$' "$symbols"
+          test -s linux/drivers/input/rmi4/rmi_i2c.o
           if [ "$PROFILE" = touch-f11 ]; then
             test -s linux/drivers/input/rmi4/rmi_f11.o
             grep -Eq '[[:space:]]rmi_f11_handler$' "$symbols"
             fdtget -t s "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c compatible | grep -qw 'syna,rmi4-i2c'
             fdtget -l "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c | grep -qx 'rmi4-f11@11'
           fi
+          grep -qx CONFIG_INPUT_PM8941_PWRKEY=y linux/.config
+          grep -qx CONFIG_POWER_RESET_QCOM_PON=y linux/.config
+          grep -qx CONFIG_REBOOT_MODE=y linux/.config
+          fdtget -p "linux/$DTB" /touch-vddio-vreg | grep -qx enable-active-high
+          read -r gpio_controller gpio_pin gpio_flags < <(fdtget -t u "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c reset-gpios)
+          test "$gpio_pin" = 89
+          test "$gpio_flags" = 1
+          test "$(fdtget -t u "linux/$DTB" /soc@0/i2c@c179000/touchscreen@2c syna,reset-delay-ms)" = 220
           python3 -B raven/tools/check-maple-config.py linux/.config linux/arch/arm64/configs/maple.config --expected-fragment-count 66 --symbols "$symbols" | tee report/maple-linked-config-policy.json
           python3 -B raven/tools/check-maple-dtb.py "linux/$DTB" | tee report/maple-dtb-policy.json
+          python3 -B - "linux/$DTB" <<'PY' | tee report/stage20-dt-equivalence.json
+          import hashlib, json, runpy, struct, sys
+          from pathlib import Path
+          data = Path(sys.argv[1]).read_bytes()
+          nodes = runpy.run_path("raven/tools/check-maple-dtb.py")["parse_fdt"](data)
+          h = struct.unpack_from(">10I", data)
+          canon = json.dumps({k:{n:v.hex() for n,v in p.items()} for k,p in nodes.items()},sort_keys=True,separators=(",",":")).encode()
+          digest = hashlib.sha256(canon).hexdigest()
+          expected = "33f2a4375629b7423077b410c8401711b418e4be069e0e2e0e239ff8bb43ce29"
+          ok = digest == expected and h[7] == 0 and data[h[4]:h[2]] == bytes(16)
+          print(json.dumps({"status":"PASS" if ok else "BLOCK","nodes":len(nodes),"canonical_sha256":digest,"expected":expected,"boot_authorization":"NOT_APPROVED"},indent=2))
+          if not ok: raise SystemExit("Stage20 tree or reservation map mismatch")
+          PY
       - name: Collect only source-derived candidate artifacts, not approved for boot
         if: success()
         env:
@@ -126,68 +147,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: raven-stage29-binderfs-kernel-candidate
+          name: raven-stage29b-joint-kernel-dtb
           path: report/
           if-no-files-found: warn
-
-  android-images:
-    name: Verify official Android 13 arm64 images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Download the pinned official VANILLA and MAINLINE archives
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p images segments
-          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 'https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip/download' -o images/system.zip
-          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 'https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-20.0-20260927-MAINLINE-waydroid_arm64-vendor.zip/download' -o images/vendor.zip
-          test "$(stat -c %s images/system.zip)" = 912267974
-          test "$(stat -c %s images/vendor.zip)" = 147678746
-          printf '%s  %s\n' 5fb8179ed4455f45919c5a2bfbfdd1591619295994ad321217f03bb1dcfc53a7 images/system.zip 20a49c11961a5ac7295320f578764eeab3c982b217f1bfde7473adfc22e747ae images/vendor.zip | sha256sum -c -
-          split -b 240000000 -d -a 2 images/system.zip segments/system.part-
-          cp images/vendor.zip segments/vendor.zip
-          (cd segments && sha256sum system.part-* vendor.zip > SHA256SUMS)
-          test "$(find segments -name 'system.part-*' | wc -l)" -eq 4
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raven-stage29-android13-system-part-00
-          path: segments/system.part-00
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raven-stage29-android13-system-part-01
-          path: segments/system.part-01
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raven-stage29-android13-system-part-02
-          path: segments/system.part-02
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raven-stage29-android13-system-part-03
-          path: segments/system.part-03
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raven-stage29-android13-vendor
-          path: segments/vendor.zip
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raven-stage29-android13-sha256
-          path: segments/SHA256SUMS
-          retention-days: 1
-          if-no-files-found: error
 
